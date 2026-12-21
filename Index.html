@@ -1,1 +1,603 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>B MART SUPERMARKET POS</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root {
+  --navy:#14243a;
+  --green:#168653;
+  --bg:#f3f6fa;
+  --white:#fff;
+  --text:#182536;
+  --muted:#718096;
+  --border:#e4e9f0;
+  --red:#d64545;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,sans-serif;background:var(--bg);color:var(--text)}
+button,input,select{font:inherit}
+button{cursor:pointer;border:0;border-radius:8px;padding:11px 15px}
+.primary{background:var(--green);color:white}
+.dark{background:var(--navy);color:white}
+.light{background:#eaf0f5;color:var(--navy)}
+.danger{background:#feecec;color:var(--red)}
+input,select{width:100%;padding:12px;border:1px solid var(--border);border-radius:8px;background:white}
+label{display:block;font-size:13px;font-weight:bold;margin:12px 0 6px}
+h1,h2,h3,p{margin-top:0}
+small,.muted{color:var(--muted)}
+#loginScreen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.login-card{background:white;padding:30px;border-radius:16px;width:100%;max-width:410px;box-shadow:0 8px 35px #15243a12}
+.logo{background:var(--green);color:white;width:52px;height:52px;border-radius:13px;display:grid;place-items:center;font-weight:bold;font-size:20px;margin-bottom:18px}
+#app{display:none;min-height:100vh}
+header{background:var(--navy);color:white;padding:15px 22px;display:flex;align-items:center;justify-content:space-between;gap:15px}
+header strong{font-size:18px}
+header small{color:#c4d1df}
+.layout{display:flex;min-height:calc(100vh - 65px)}
+nav{width:220px;background:white;padding:18px 12px;border-right:1px solid var(--border)}
+nav button{width:100%;text-align:left;background:transparent;color:var(--text);margin:3px 0}
+nav button.active,nav button:hover{background:#e8f5ee;color:var(--green)}
+main{padding:24px;flex:1;min-width:0}
+.page{display:none}
+.page.active{display:block}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:20px 0}
+.stat,.panel{background:white;border:1px solid var(--border);border-radius:12px;padding:18px}
+.stat strong{display:block;font-size:23px;margin-top:9px}
+.panel{margin-bottom:18px}
+.panel h3{margin-bottom:15px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:580px}
+th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--border);font-size:14px}
+th{color:var(--muted);font-size:12px}
+.badge{background:#e8f5ee;color:var(--green);padding:5px 8px;border-radius:20px;font-size:12px}
+.search{max-width:300px}
+.pos-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(290px,1fr);gap:18px}
+.product-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.product-card{background:white;border:1px solid var(--border);border-radius:10px;padding:13px;text-align:left}
+.product-card strong{display:block;margin-bottom:7px}
+.product-card:disabled{opacity:.45;cursor:not-allowed}
+.cart-line{display:flex;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--border)}
+.cart-line small{display:block;margin-top:4px}
+.total-line{display:flex;justify-content:space-between;padding:8px 0}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px}
+.notice{padding:12px;border-radius:8px;background:#edf5ff;color:#24527d;margin:12px 0;font-size:13px}
+#message{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#172b43;color:white;padding:13px 18px;border-radius:9px;display:none;z-index:10;max-width:90%;text-align:center}
+@media(max-width:850px){
+ .stats{grid-template-columns:repeat(2,1fr)}
+ .pos-layout{grid-template-columns:1fr}
+ .product-grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:600px){
+ header{padding:13px}
+ .layout{display:block}
+ nav{width:100%;display:flex;overflow-x:auto;padding:8px}
+ nav button{white-space:nowrap;width:auto}
+ main{padding:14px}
+ .stats{gap:8px}
+ .stat{padding:13px}
+ .stat strong{font-size:18px}
+ .grid2,.form-grid{grid-template-columns:1fr}
+}
+@media print{
+ body *{visibility:hidden}
+ #receiptPrint,#receiptPrint *{visibility:visible}
+ #receiptPrint{position:absolute;left:0;top:0;width:100%;padding:15px}
+}
+</style>
+</head>
+<body>
+
+<section id="loginScreen">
+  <div class="login-card">
+    <div class="logo">BM</div>
+    <h2>B MART SUPERMARKET</h2>
+    <p class="muted">Sign in to your store management system.</p>
+    <form id="loginForm">
+      <label>Email address</label>
+      <input id="email" type="email" required placeholder="Enter your email">
+      <label>Password</label>
+      <input id="password" type="password" required placeholder="Enter your password">
+      <button class="primary" style="width:100%;margin-top:20px" type="submit">Sign in</button>
+    </form>
+    <p class="muted" style="font-size:12px;margin-top:18px">Authorised staff only.</p>
+  </div>
+</section>
+
+<div id="app">
+<header>
+  <div>
+    <strong>B MART SUPERMARKET</strong><br>
+    <small>Point of Sale & Store Management</small>
+  </div>
+  <div class="row">
+    <small id="userLabel"></small>
+    <button class="light" onclick="logout()">Log out</button>
+  </div>
+</header>
+
+<div class="layout">
+<nav>
+  <button class="active" data-page="dashboard">▦ Dashboard</button>
+  <button data-page="pos">▣ Point of Sale</button>
+  <button data-page="products">▤ Products</button>
+  <button data-page="sales">▧ Sales History</button>
+</nav>
+
+<main>
+<section class="page active" id="dashboard">
+  <div class="row">
+    <div><h2>Dashboard</h2><p class="muted">Your store at a glance.</p></div>
+    <button class="primary" onclick="loadDashboard()">Refresh</button>
+  </div>
+  <div class="stats">
+    <div class="stat"><small>Today's Sales</small><strong id="todaySales">GH₵0.00</strong></div>
+    <div class="stat"><small>Transactions</small><strong id="todayCount">0</strong></div>
+    <div class="stat"><small>Total Products</small><strong id="productCount">0</strong></div>
+    <div class="stat"><small>Low Stock Items</small><strong id="lowCount">0</strong></div>
+  </div>
+  <div class="panel">
+    <h3>Low Stock Products</h3>
+    <div class="table-wrap">
+      <table><thead><tr><th>Product</th><th>Available Stock</th><th>Reorder Level</th></tr></thead>
+      <tbody id="lowStockTable"></tbody></table>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="pos">
+  <div class="row">
+    <div><h2>Point of Sale</h2><p class="muted">Select products and complete a sale.</p></div>
+    <input class="search" id="posSearch" placeholder="Search product or barcode">
+  </div>
+  <div class="pos-layout">
+    <div class="panel">
+      <h3>Available Products</h3>
+      <div class="product-grid" id="productGrid"></div>
+    </div>
+    <div class="panel">
+      <h3>Current Cart</h3>
+      <div id="cartItems"><p class="muted">Your cart is empty.</p></div>
+      <hr style="border:0;border-top:1px solid var(--border);margin:14px 0">
+      <div class="total-line"><span>Subtotal</span><strong id="cartSubtotal">GH₵0.00</strong></div>
+      <label>Discount (GH₵)</label>
+      <input id="discount" type="number" min="0" step="0.01" value="0">
+      <div class="total-line"><strong>Total</strong><strong id="cartTotal">GH₵0.00</strong></div>
+      <label>Payment method</label>
+      <select id="paymentMethod">
+        <option value="cash">Cash</option>
+        <option value="momo">Mobile Money</option>
+        <option value="card">Card</option>
+      </select>
+      <label>Amount received (GH₵)</label>
+      <input id="amountPaid" type="number" min="0" step="0.01" placeholder="Enter amount received">
+      <div class="total-line"><span>Change</span><strong id="cartChange">GH₵0.00</strong></div>
+      <button class="primary" style="width:100%;margin-top:12px" onclick="checkout()">Complete Sale</button>
+      <button class="light" style="width:100%;margin-top:8px" onclick="clearCart()">Clear Cart</button>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="products">
+  <div class="row">
+    <div><h2>Products</h2><p class="muted">Manage your store products.</p></div>
+    <input class="search" id="productSearch" placeholder="Search products">
+  </div>
+  <div class="panel" id="addProductPanel" style="display:none">
+    <h3>Add New Product</h3>
+    <form id="productForm">
+      <div class="form-grid">
+        <div><label>Product name</label><input id="newName" required></div>
+        <div><label>Barcode (optional)</label><input id="newBarcode"></div>
+        <div><label>Cost price (GH₵)</label><input id="newCost" type="number" min="0" step="0.01" required></div>
+        <div><label>Selling price (GH₵)</label><input id="newPrice" type="number" min="0" step="0.01" required></div>
+        <div><label>Opening stock</label><input id="newStock" type="number" min="0" step="0.01" required></div>
+        <div><label>Reorder level</label><input id="newReorder" type="number" min="0" step="0.01" value="5"></div>
+        <div><label>Unit</label><input id="newUnit" value="pcs"></div>
+      </div>
+      <button class="primary" style="margin-top:15px">Save Product</button>
+    </form>
+  </div>
+  <div class="panel">
+    <div class="row"><h3>Product List</h3><button class="primary" id="showAddProduct" onclick="toggleAddProduct()">+ Add Product</button></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Product</th><th>Barcode</th><th>Cost</th><th>Selling Price</th><th>Stock</th></tr></thead>
+        <tbody id="productsTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="sales">
+  <div class="row">
+    <div><h2>Sales History</h2><p class="muted">View recorded transactions.</p></div>
+    <button class="primary" onclick="loadSales()">Refresh</button>
+  </div>
+  <div class="panel">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Receipt</th><th>Date</th><th>Payment</th><th>Total</th><th>Status</th></tr></thead>
+        <tbody id="salesTable"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+</main>
+</div>
+</div>
+
+<div id="message"></div>
+<div id="receiptPrint" style="display:none"></div>
+
+<script>
+const SUPABASE_URL = "https://cvqwqyjdwjgzpsxxwjpl.supabase.co";
+const SUPABASE_KEY = "sb_publishable_0v2Bj2Mse3McvkBShmGieA_HDRzPJNq";
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+let currentUser = null;
+let userRole = null;
+let products = [];
+let cart = [];
+
+const money = n => "GH₵" + Number(n || 0).toFixed(2);
+const el = id => document.getElementById(id);
+
+function notify(message) {
+  const box = el("message");
+  box.textContent = message;
+  box.style.display = "block";
+  setTimeout(() => box.style.display = "none", 3500);
+}
+
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+  })[c]);
+}
+
+async function startApp() {
+  const { data: { session } } = await db.auth.getSession();
+  if (session) await enterApp(session.user);
+  db.auth.onAuthStateChange(async (event, session) => {
+    if (event === "SIGNED_OUT") showLogin();
+  });
+}
+
+function showLogin() {
+  currentUser = null;
+  el("app").style.display = "none";
+  el("loginScreen").style.display = "flex";
+}
+
+el("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const { data, error } = await db.auth.signInWithPassword({
+    email: el("email").value.trim(),
+    password: el("password").value
+  });
+  if (error) return notify(error.message);
+  await enterApp(data.user);
+});
+
+async function enterApp(user) {
+  currentUser = user;
+  const { data: profile, error } = await db.from("profiles")
+    .select("role").eq("id", user.id).single();
+
+  if (error || !profile || !["owner","cashier"].includes(profile.role)) {
+    await db.auth.signOut();
+    showLogin();
+    return notify("Your account has no authorised staff profile. Contact the owner.");
+  }
+
+  userRole = profile.role;
+  el("userLabel").textContent = user.email + " · " + userRole.toUpperCase();
+  el("loginScreen").style.display = "none";
+  el("app").style.display = "block";
+  el("addProductPanel").style.display = userRole === "owner" ? "block" : "none";
+  el("showAddProduct").style.display = userRole === "owner" ? "inline-block" : "none";
+
+  await loadProducts();
+  await loadDashboard();
+  await loadSales();
+}
+
+async function logout() {
+  await db.auth.signOut();
+  showLogin();
+}
+
+document.querySelectorAll("nav button").forEach(button => {
+  button.addEventListener("click", () => {
+    document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+    document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+    button.classList.add("active");
+    el(button.dataset.page).classList.add("active");
+    if (button.dataset.page === "pos") renderProductGrid();
+    if (button.dataset.page === "sales") loadSales();
+  });
+});
+
+async function loadProducts() {
+  const { data, error } = await db.from("products")
+    .select("id,name,barcode,cost_price,selling_price,stock_qty,reorder_level,unit")
+    .order("name");
+
+  if (error) return notify("Products: " + error.message);
+  products = data || [];
+  renderProducts();
+  renderProductGrid();
+}
+
+function renderProducts() {
+  const search = (el("productSearch").value || "").toLowerCase();
+  const list = products.filter(p =>
+    p.name.toLowerCase().includes(search) ||
+    (p.barcode || "").toLowerCase().includes(search)
+  );
+
+  el("productsTable").innerHTML = list.map(p => `
+    <tr>
+      <td>${escapeHTML(p.name)}</td>
+      <td>${escapeHTML(p.barcode || "—")}</td>
+      <td>${money(p.cost_price)}</td>
+      <td>${money(p.selling_price)}</td>
+      <td>${Number(p.stock_qty)} ${escapeHTML(p.unit || "")}</td>
+    </tr>
+  `).join("") || '<tr><td colspan="5">No products found.</td></tr>';
+}
+
+el("productSearch").addEventListener("input", renderProducts);
+
+function toggleAddProduct() {
+  const panel = el("addProductPanel");
+  panel.style.display = panel.style.display === "none" ? "block" : "none";
+}
+
+el("productForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (userRole !== "owner") return notify("Only the owner can add products.");
+
+  const product = {
+    name: el("newName").value.trim(),
+    barcode: el("newBarcode").value.trim() || null,
+    cost_price: Number(el("newCost").value),
+    selling_price: Number(el("newPrice").value),
+    stock_qty: Number(el("newStock").value),
+    reorder_level: Number(el("newReorder").value || 0),
+    unit: el("newUnit").value.trim() || "pcs"
+  };
+
+  if (product.selling_price < 0 || product.cost_price < 0 || product.stock_qty < 0)
+    return notify("Prices and stock cannot be negative.");
+
+  const { error } = await db.from("products").insert(product);
+  if (error) return notify("Could not save product: " + error.message);
+
+  e.target.reset();
+  el("newReorder").value = 5;
+  el("newUnit").value = "pcs";
+  await loadProducts();
+  await loadDashboard();
+  notify("Product saved successfully.");
+});
+
+function renderProductGrid() {
+  const search = (el("posSearch").value || "").toLowerCase();
+  const list = products.filter(p =>
+    p.name.toLowerCase().includes(search) ||
+    (p.barcode || "").toLowerCase().includes(search)
+  );
+
+  el("productGrid").innerHTML = list.map(p => `
+    <button class="product-card" ${Number(p.stock_qty) <= 0 ? "disabled" : ""}
+      onclick="addToCart('${p.id}')">
+      <strong>${escapeHTML(p.name)}</strong>
+      <span>${money(p.selling_price)}</span><br>
+      <small>${Number(p.stock_qty)} ${escapeHTML(p.unit || "pcs")} available</small>
+    </button>
+  `).join("") || "<p>No products available.</p>";
+}
+
+el("posSearch").addEventListener("input", renderProductGrid);
+
+function addToCart(id) {
+  const product = products.find(p => p.id === id);
+  if (!product) return;
+  const existing = cart.find(item => item.id === id);
+  const quantity = existing ? existing.quantity + 1 : 1;
+  if (quantity > Number(product.stock_qty)) return notify("Not enough stock available.");
+
+  if (existing) existing.quantity++;
+  else cart.push({id, quantity:1});
+
+  renderCart();
+}
+
+function changeQuantity(id, amount) {
+  const item = cart.find(i => i.id === id);
+  const product = products.find(p => p.id === id);
+  if (!item || !product) return;
+
+  const next = item.quantity + amount;
+  if (next <= 0) cart = cart.filter(i => i.id !== id);
+  else if (next <= Number(product.stock_qty)) item.quantity = next;
+  else return notify("Not enough stock available.");
+
+  renderCart();
+}
+
+function getTotals() {
+  const subtotal = cart.reduce((sum, item) => {
+    const p = products.find(x => x.id === item.id);
+    return sum + (Number(p.selling_price) * item.quantity);
+  }, 0);
+  const discount = Math.max(0, Number(el("discount").value || 0));
+  return {subtotal, discount, total:Math.max(0, subtotal - discount)};
+}
+
+function renderCart() {
+  el("cartItems").innerHTML = cart.length ? cart.map(item => {
+    const p = products.find(x => x.id === item.id);
+    return `
+      <div class="cart-line">
+        <div><strong>${escapeHTML(p.name)}</strong>
+          <small>${money(p.selling_price)} each</small>
+          <small>
+            <button class="light" onclick="changeQuantity('${p.id}',-1)">−</button>
+            ${item.quantity}
+            <button class="light" onclick="changeQuantity('${p.id}',1)">+</button>
+          </small>
+        </div>
+        <strong>${money(Number(p.selling_price) * item.quantity)}</strong>
+      </div>`;
+  }).join("") : '<p class="muted">Your cart is empty.</p>';
+
+  const t = getTotals();
+  el("cartSubtotal").textContent = money(t.subtotal);
+  el("cartTotal").textContent = money(t.total);
+  updateChange();
+}
+
+function updateChange() {
+  const total = getTotals().total;
+  const paid = Number(el("amountPaid").value || 0);
+  el("cartChange").textContent = money(Math.max(0, paid - total));
+}
+
+el("discount").addEventListener("input", renderCart);
+el("amountPaid").addEventListener("input", updateChange);
+
+function clearCart() {
+  cart = [];
+  el("discount").value = 0;
+  el("amountPaid").value = "";
+  renderCart();
+}
+
+async function checkout() {
+  if (!cart.length) return notify("Your cart is empty.");
+
+  const totals = getTotals();
+  const paid = Number(el("amountPaid").value);
+  if (!Number.isFinite(paid) || paid < totals.total)
+    return notify("The amount received is not enough.");
+
+  const items = cart.map(item => ({
+    product_id:item.id,
+    quantity:item.quantity
+  }));
+
+  const payment = el("paymentMethod").value;
+  const { data, error } = await db.rpc("checkout_sale", {
+    p_items:items,
+    p_payment_method:payment,
+    p_amount_paid:paid,
+    p_discount:totals.discount
+  });
+
+  if (error) return notify("Sale failed: " + error.message);
+
+  const result = Array.isArray(data) ? data[0] : data;
+  if (!result) return notify("Sale response was empty. Check sales history.");
+
+  const receipt = {
+    receipt_number:result.receipt_number,
+    total:Number(result.total),
+    change_amount:Number(result.change_amount),
+    payment_method:payment,
+    amount_paid:paid,
+    items:cart.map(item => {
+      const p = products.find(x => x.id === item.id);
+      return {name:p.name,quantity:item.quantity,price:Number(p.selling_price)};
+    }),
+    date:new Date().toLocaleString()
+  };
+
+  showReceipt(receipt);
+  clearCart();
+  await loadProducts();
+  await loadDashboard();
+  await loadSales();
+  notify("Sale completed successfully.");
+}
+
+function showReceipt(r) {
+  const receipt = el("receiptPrint");
+  receipt.style.display = "block";
+  receipt.innerHTML = `
+    <div style="max-width:340px;margin:auto;font-family:monospace">
+      <center>
+        <h2>B MART SUPERMARKET</h2>
+        <p>SALES RECEIPT</p>
+        <p>${escapeHTML(r.date)}</p>
+        <p>${escapeHTML(r.receipt_number)}</p>
+      </center>
+      <hr>
+      ${r.items.map(i => `
+        <div style="display:flex;justify-content:space-between;margin:8px 0">
+          <span>${escapeHTML(i.name)} x${i.quantity}</span>
+          <span>${money(i.price*i.quantity)}</span>
+        </div>`).join("")}
+      <hr>
+      <p>Total: <strong>${money(r.total)}</strong></p>
+      <p>Paid: ${money(r.amount_paid)}</p>
+      <p>Change: ${money(r.change_amount)}</p>
+      <p>Payment: ${escapeHTML(r.payment_method.toUpperCase())}</p>
+      <hr><center><p>Thank you for shopping with us!</p></center>
+      <center><button onclick="window.print()">Print Receipt</button></center>
+    </div>`;
+  window.print();
+  setTimeout(() => receipt.style.display = "none", 1000);
+}
+
+async function loadDashboard() {
+  const { data: sales, error } = await db.from("sales")
+    .select("total,created_at,status")
+    .gte("created_at", new Date(new Date().setHours(0,0,0,0)).toISOString());
+
+  if (error) {
+    notify("Dashboard sales: " + error.message);
+  } else {
+    const completed = (sales || []).filter(s => s.status === "completed");
+    el("todaySales").textContent = money(completed.reduce((sum,s) => sum + Number(s.total),0));
+    el("todayCount").textContent = completed.length;
+  }
+
+  el("productCount").textContent = products.length;
+  const low = products.filter(p => Number(p.stock_qty) <= Number(p.reorder_level));
+  el("lowCount").textContent = low.length;
+  el("lowStockTable").innerHTML = low.map(p => `
+    <tr><td>${escapeHTML(p.name)}</td><td>${Number(p.stock_qty)}</td>
+    <td>${Number(p.reorder_level)}</td></tr>
+  `).join("") || '<tr><td colspan="3">No low-stock products.</td></tr>';
+}
+
+async function loadSales() {
+  const { data, error } = await db.from("sales")
+    .select("receipt_number,created_at,payment_method,total,status")
+    .order("created_at",{ascending:false})
+    .limit(100);
+
+  if (error) return notify("Sales history: " + error.message);
+
+  el("salesTable").innerHTML = (data || []).map(s => `
+    <tr>
+      <td>${escapeHTML(s.receipt_number)}</td>
+      <td>${new Date(s.created_at).toLocaleString()}</td>
+      <td>${escapeHTML(s.payment_method)}</td>
+      <td>${money(s.total)}</td>
+      <td><span class="badge">${escapeHTML(s.status)}</span></td>
+    </tr>
+  `).join("") || '<tr><td colspan="5">No sales recorded yet.</td></tr>';
+}
+
+startApp();
+</script>
+</body>
+</html>
