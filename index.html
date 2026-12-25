@@ -88,6 +88,8 @@ th{color:var(--muted);font-size:12px}
   <button data-page="pos">▣ Point of Sale</button>
   <button data-page="products">▤ Products</button>
   <button data-page="sales">▧ Sales History</button>
+  <button data-page="expenses">▤ Expenses</button>
+  <button data-page="reports" id="reportsNav" style="display:none">▦ Business Reports</button>
   <button data-page="account">⚙ Account & Password</button>
 </nav>
 <main>
@@ -137,6 +139,24 @@ th{color:var(--muted);font-size:12px}
 <section class="page" id="sales">
   <div class="row"><div><h2>Sales History</h2><p class="muted">View recorded transactions.</p></div><button class="primary" onclick="loadSales()">Refresh</button></div>
   <div class="panel"><div class="table-wrap"><table><thead><tr><th>Receipt</th><th>Date</th><th>Payment</th><th>Total</th><th>Status</th></tr></thead><tbody id="salesTable"></tbody></table></div></div>
+</section>
+<section class="page" id="expenses">
+  <div class="row"><div><h2>Expenses</h2><p class="muted">Record shop expenses. The owner can see all recorded expenses.</p></div><button class="primary" onclick="loadExpenses()">Refresh</button></div>
+  <div class="panel"><h3>Record an Expense</h3><form id="expenseForm"><div class="form-grid">
+    <div><label>Description</label><input id="expenseDescription" required placeholder="e.g. Transport for stock"></div>
+    <div><label>Category</label><select id="expenseCategory" required><option value="">Choose category</option><option>Stock transport</option><option>Utilities</option><option>Shop supplies</option><option>Repairs</option><option>Wages</option><option>Rent</option><option>Other</option></select></div>
+    <div><label>Amount (GH₵)</label><input id="expenseAmount" type="number" min="0.01" step="0.01" required></div>
+    <div><label>Expense date</label><input id="expenseDate" type="date" required></div>
+  </div><button class="primary" style="margin-top:15px">Save Expense</button></form></div>
+  <div class="panel"><h3>Recorded Expenses</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Recorded by</th><th>Amount</th></tr></thead><tbody id="expensesTable"></tbody></table></div></div>
+</section>
+<section class="page" id="reports">
+  <div class="row"><div><h2>Business Reports</h2><p class="muted">Owner-only summary of sales, costs and expenses.</p></div><button class="primary" onclick="loadReports()">Refresh Reports</button></div>
+  <div class="panel"><label>Report period</label><select id="reportPeriod" onchange="loadReports()"><option value="today">Today</option><option value="week">This week</option><option value="month" selected>This month</option><option value="all">All time</option></select></div>
+  <div class="stats"><div class="stat"><small>Total Sales</small><strong id="reportSales">GH₵0.00</strong></div><div class="stat"><small>Cost of Goods Sold</small><strong id="reportCogs">GH₵0.00</strong></div><div class="stat"><small>Gross Profit</small><strong id="reportGross">GH₵0.00</strong></div><div class="stat"><small>Total Expenses</small><strong id="reportExpenses">GH₵0.00</strong></div><div class="stat"><small>Net Operating Profit</small><strong id="reportNet">GH₵0.00</strong></div><div class="stat"><small>Current Stock Value</small><strong id="reportStock">GH₵0.00</strong></div></div>
+  <div class="panel"><h3>Top-Selling Products</h3><div class="table-wrap"><table><thead><tr><th>Product</th><th>Quantity sold</th><th>Sales value</th></tr></thead><tbody id="topProductsTable"></tbody></table></div></div>
+  <div class="panel"><h3>Sales by Cashier</h3><div class="table-wrap"><table><thead><tr><th>Cashier</th><th>Transactions</th><th>Sales</th></tr></thead><tbody id="cashierSalesTable"></tbody></table></div></div>
+  <p class="muted">Net operating profit = gross profit minus expenses recorded in B Mart. It does not include costs that have not been entered.</p>
 </section>
 <section class="page" id="account">
   <div><h2>Account & Password</h2><p class="muted">Change the password you use to sign in to B Mart.</p></div>
@@ -191,7 +211,9 @@ async function enterApp(user) {
   el("loginScreen").style.display = "none"; el("app").style.display = "block";
   el("addProductPanel").style.display = userRole === "owner" ? "block" : "none";
   el("showAddProduct").style.display = userRole === "owner" ? "inline-block" : "none";
-  await loadProducts(); await loadDashboard(); await loadSales();
+  el("reportsNav").style.display = userRole === "owner" ? "block" : "none";
+  el("expenseDate").value = new Date().toISOString().slice(0,10);
+  await loadProducts(); await loadDashboard(); await loadSales(); await loadExpenses(); if (userRole === "owner") await loadReports();
 }
 async function logout() { await db.auth.signOut(); showLogin(); }
 document.querySelectorAll("nav button").forEach(button => {
@@ -201,6 +223,8 @@ document.querySelectorAll("nav button").forEach(button => {
     button.classList.add("active"); el(button.dataset.page).classList.add("active");
     if (button.dataset.page === "pos") renderProductGrid();
     if (button.dataset.page === "sales") loadSales();
+    if (button.dataset.page === "expenses") loadExpenses();
+    if (button.dataset.page === "reports") loadReports();
   });
 });
 el("passwordForm").addEventListener("submit", async e => {
@@ -300,6 +324,56 @@ async function loadSales() {
   if (error) return notify("Sales history: "+error.message);
   el("salesTable").innerHTML=(data||[]).map(s=>`<tr><td>${escapeHTML(s.receipt_number)}</td><td>${new Date(s.created_at).toLocaleString()}</td><td>${escapeHTML(s.payment_method)}</td><td>${money(s.total)}</td><td><span class="badge">${escapeHTML(s.status)}</span></td></tr>`).join("")||'<tr><td colspan="5">No sales recorded yet.</td></tr>';
 }
+
+async function loadExpenses() {
+  if (!currentUser) return;
+  const {data,error}=await db.from("expenses").select("id,description,category,amount,expense_date,recorded_by,created_at").order("expense_date",{ascending:false}).limit(300);
+  if (error) return notify("Expenses: "+error.message);
+  const rows=data||[]; let names={};
+  const ids=[...new Set(rows.map(r=>r.recorded_by).filter(Boolean))];
+  if(ids.length){const {data:people}=await db.from("profiles").select("id,full_name").in("id",ids);(people||[]).forEach(x=>names[x.id]=x.full_name||"Staff");}
+  el("expensesTable").innerHTML=rows.map(r=>`<tr><td>${escapeHTML(r.expense_date||"")}</td><td>${escapeHTML(r.description)}</td><td>${escapeHTML(r.category)}</td><td>${escapeHTML(names[r.recorded_by]|| (r.recorded_by===currentUser.id ? currentUser.email : "Staff"))}</td><td>${money(r.amount)}</td></tr>`).join("")||'<tr><td colspan="5">No expenses recorded yet.</td></tr>';
+}
+el("expenseForm").addEventListener("submit",async e=>{
+  e.preventDefault(); if(!currentUser) return;
+  const amount=Number(el("expenseAmount").value);
+  if(!Number.isFinite(amount)||amount<=0) return notify("Enter an expense amount greater than zero.");
+  const record={description:el("expenseDescription").value.trim(),category:el("expenseCategory").value,amount,expense_date:el("expenseDate").value,recorded_by:currentUser.id};
+  if(!record.description||!record.category||!record.expense_date) return notify("Complete all expense fields.");
+  const {error}=await db.from("expenses").insert(record);
+  if(error) return notify("Could not save expense: "+error.message);
+  e.target.reset(); el("expenseDate").value=new Date().toISOString().slice(0,10);
+  await loadExpenses(); if(userRole==="owner") await loadReports(); notify("Expense saved successfully.");
+});
+function reportBounds(){
+  const period=el("reportPeriod").value, now=new Date(); let start=null,end=null;
+  if(period!=="all"){
+    start=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+    if(period==="week"){const day=(start.getDay()+6)%7;start.setDate(start.getDate()-day);}
+    if(period==="month") start=new Date(now.getFullYear(),now.getMonth(),1);
+    end=new Date(start); if(period==="today") end.setDate(end.getDate()+1); else if(period==="week") end.setDate(end.getDate()+7); else end=new Date(now.getFullYear(),now.getMonth()+1,1);
+  }
+  return {start,end};
+}
+async function loadReports(){
+  if(userRole!=="owner") return;
+  const {start,end}=reportBounds(); let sq=db.from("sales").select("id,receipt_number,cashier_id,total,created_at,status").eq("status","completed").order("created_at",{ascending:false});
+  if(start) sq=sq.gte("created_at",start.toISOString()).lt("created_at",end.toISOString());
+  const {data:salesData,error}=await sq; if(error) return notify("Reports sales: "+error.message);
+  const sales=salesData||[], saleIds=sales.map(s=>s.id); let items=[];
+  if(saleIds.length){const {data,error:itemError}=await db.from("sale_items").select("sale_id,product_name,quantity,unit_price,cost_price,line_total").in("sale_id",saleIds);if(itemError) return notify("Reports items: "+itemError.message);items=data||[];}
+  let eq=db.from("expenses").select("amount,expense_date"); if(start) eq=eq.gte("expense_date",start.toISOString().slice(0,10)).lt("expense_date",end.toISOString().slice(0,10));
+  const {data:expenseData,error:expenseError}=await eq; if(expenseError) return notify("Reports expenses: "+expenseError.message);
+  const {data:stockData,error:stockError}=await db.from("products").select("stock_qty,cost_price");if(stockError) return notify("Stock value: "+stockError.message);
+  const totalSales=sales.reduce((a,x)=>a+Number(x.total||0),0), cogs=items.reduce((a,x)=>a+Number(x.cost_price||0)*Number(x.quantity||0),0), expenses=(expenseData||[]).reduce((a,x)=>a+Number(x.amount||0),0), gross=totalSales-cogs;
+  el("reportSales").textContent=money(totalSales);el("reportCogs").textContent=money(cogs);el("reportGross").textContent=money(gross);el("reportExpenses").textContent=money(expenses);el("reportNet").textContent=money(gross-expenses);el("reportStock").textContent=money((stockData||[]).reduce((a,x)=>a+Number(x.stock_qty||0)*Number(x.cost_price||0),0));
+  const top={};items.forEach(x=>{const k=x.product_name||"Unknown";if(!top[k])top[k]={qty:0,value:0};top[k].qty+=Number(x.quantity||0);top[k].value+=Number(x.line_total||0);});
+  el("topProductsTable").innerHTML=Object.entries(top).sort((a,b)=>b[1].qty-a[1].qty).slice(0,10).map(([n,v])=>`<tr><td>${escapeHTML(n)}</td><td>${v.qty}</td><td>${money(v.value)}</td></tr>`).join("")||'<tr><td colspan="3">No product sales for this period.</td></tr>';
+  const cashiers={};sales.forEach(x=>{const k=x.cashier_id||"unknown";if(!cashiers[k])cashiers[k]={count:0,total:0};cashiers[k].count++;cashiers[k].total+=Number(x.total||0);});
+  const cashierIds=Object.keys(cashiers).filter(x=>x!=="unknown");let profileNames={};if(cashierIds.length){const {data:ps}=await db.from("profiles").select("id,full_name").in("id",cashierIds);(ps||[]).forEach(x=>profileNames[x.id]=x.full_name||"Staff");}
+  el("cashierSalesTable").innerHTML=Object.entries(cashiers).sort((a,b)=>b[1].total-a[1].total).map(([id,v])=>`<tr><td>${escapeHTML(profileNames[id]||"Staff")}</td><td>${v.count}</td><td>${money(v.total)}</td></tr>`).join("")||'<tr><td colspan="3">No sales for this period.</td></tr>';
+}
+
 startApp();
 </script>
 </body>
