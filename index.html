@@ -101,6 +101,16 @@ th{color:var(--muted);font-size:12px}
     <div class="stat"><small>Total Products</small><strong id="productCount">0</strong></div>
     <div class="stat"><small>Low Stock Items</small><strong id="lowCount">0</strong></div>
   </div>
+  <div id="ownerDashboardSummary" style="display:none">
+    <h3>Owner Business Snapshot · Today</h3>
+    <div class="stats">
+      <div class="stat"><small>Today's Expenses</small><strong id="dashExpenses">GH₵0.00</strong></div>
+      <div class="stat"><small>Gross Profit</small><strong id="dashGross">GH₵0.00</strong></div>
+      <div class="stat"><small>Net Operating Profit</small><strong id="dashNet">GH₵0.00</strong></div>
+      <div class="stat"><small>Stock Value at Cost</small><strong id="dashStockValue">GH₵0.00</strong></div>
+    </div>
+    <div class="panel"><h3>Top-Selling Products Today</h3><div class="table-wrap"><table><thead><tr><th>Product</th><th>Quantity Sold</th><th>Sales Value</th></tr></thead><tbody id="dashTopProducts"></tbody></table></div></div>
+  </div>
   <div class="panel"><h3>Low Stock Products</h3><div class="table-wrap"><table><thead><tr><th>Product</th><th>Available Stock</th><th>Reorder Level</th></tr></thead><tbody id="lowStockTable"></tbody></table></div></div>
 </section>
 <section class="page" id="pos">
@@ -212,6 +222,7 @@ async function enterApp(user) {
   el("addProductPanel").style.display = userRole === "owner" ? "block" : "none";
   el("showAddProduct").style.display = userRole === "owner" ? "inline-block" : "none";
   el("reportsNav").style.display = userRole === "owner" ? "block" : "none";
+  el("ownerDashboardSummary").style.display = userRole === "owner" ? "block" : "none";
   el("expenseDate").value = new Date().toISOString().slice(0,10);
   await loadProducts(); await loadDashboard(); await loadSales(); await loadExpenses(); if (userRole === "owner") await loadReports();
 }
@@ -318,6 +329,29 @@ async function loadDashboard() {
   el("productCount").textContent=products.length;
   const low=products.filter(p=>Number(p.stock_qty)<=Number(p.reorder_level));el("lowCount").textContent=low.length;
   el("lowStockTable").innerHTML=low.map(p=>`<tr><td>${escapeHTML(p.name)}</td><td>${Number(p.stock_qty)}</td><td>${Number(p.reorder_level)}</td></tr>`).join("")||'<tr><td colspan="3">No low-stock products.</td></tr>';
+  if(userRole === "owner") await loadOwnerDashboardSummary();
+}
+async function loadOwnerDashboardSummary(){
+  if(userRole !== "owner") return;
+  const start=new Date(); start.setHours(0,0,0,0); const end=new Date(start); end.setDate(end.getDate()+1);
+  const [{data:salesData,error:salesError},{data:expenseData,error:expenseError},{data:stockData,error:stockError}]=await Promise.all([
+    db.from("sales").select("id,total").eq("status","completed").gte("created_at",start.toISOString()).lt("created_at",end.toISOString()),
+    db.from("expenses").select("amount").gte("expense_date",start.toISOString().slice(0,10)).lt("expense_date",end.toISOString().slice(0,10)),
+    db.from("products").select("stock_qty,cost_price")
+  ]);
+  if(salesError) return notify("Owner dashboard sales: "+salesError.message);
+  if(expenseError) return notify("Owner dashboard expenses: "+expenseError.message);
+  if(stockError) return notify("Owner dashboard stock: "+stockError.message);
+  const sales=salesData||[], ids=sales.map(x=>x.id); let items=[];
+  if(ids.length){const {data,error}=await db.from("sale_items").select("sale_id,product_name,quantity,line_total,cost_price").in("sale_id",ids);if(error) return notify("Owner dashboard items: "+error.message);items=data||[];}
+  const revenue=sales.reduce((a,x)=>a+Number(x.total||0),0);
+  const cogs=items.reduce((a,x)=>a+Number(x.cost_price||0)*Number(x.quantity||0),0);
+  const expenses=(expenseData||[]).reduce((a,x)=>a+Number(x.amount||0),0);
+  const stockValue=(stockData||[]).reduce((a,x)=>a+Number(x.stock_qty||0)*Number(x.cost_price||0),0);
+  el("dashExpenses").textContent=money(expenses); el("dashGross").textContent=money(revenue-cogs);
+  el("dashNet").textContent=money(revenue-cogs-expenses); el("dashStockValue").textContent=money(stockValue);
+  const top={}; items.forEach(x=>{const name=x.product_name||"Unknown";if(!top[name])top[name]={qty:0,value:0};top[name].qty+=Number(x.quantity||0);top[name].value+=Number(x.line_total||0);});
+  el("dashTopProducts").innerHTML=Object.entries(top).sort((a,b)=>b[1].qty-a[1].qty).slice(0,5).map(([name,v])=>`<tr><td>${escapeHTML(name)}</td><td>${v.qty}</td><td>${money(v.value)}</td></tr>`).join("")||'<tr><td colspan="3">No product sales today.</td></tr>';
 }
 async function loadSales() {
   const {data,error}=await db.from("sales").select("receipt_number,created_at,payment_method,total,status").order("created_at",{ascending:false}).limit(100);
