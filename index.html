@@ -92,6 +92,7 @@ th{color:var(--muted);font-size:12px}
   <button data-page="suppliers">🏪 Suppliers</button>
   <button data-page="purchases" id="purchasesNav" style="display:none">📦 Purchases</button>
   <button data-page="expired">⚠ Expired Goods</button>
+  <button data-page="stockAdjustments" id="stockAdjustmentsNav" style="display:none">🛠 Stock Adjustments</button>
   <button data-page="reports" id="reportsNav" style="display:none">▦ Business Reports</button>
   <button data-page="account">⚙ Account & Password</button>
 </nav>
@@ -202,6 +203,16 @@ th{color:var(--muted);font-size:12px}
   </div><p class="notice">The quantity will be deducted from current stock. Check the quantity carefully before saving.</p><button class="primary" style="margin-top:12px">Record Expired Goods</button></form></div>
   <div class="panel"><h3>Expired Goods History</h3><div class="table-wrap"><table><thead><tr><th>Date recorded</th><th>Product</th><th>Quantity</th><th>Expiry date & notes</th></tr></thead><tbody id="expiredTable"></tbody></table></div></div>
 </section>
+<section class="page" id="stockAdjustments">
+  <div class="row"><div><h2>Stock Adjustments & Damaged Goods</h2><p class="muted">Record damaged, missing or corrected stock quantities.</p></div><button class="primary" onclick="loadStockAdjustments()">Refresh</button></div>
+  <div class="panel"><h3>Record a Stock Adjustment</h3><form id="stockAdjustmentForm"><div class="form-grid">
+    <div><label>Product</label><select id="adjustProduct" required></select></div>
+    <div><label>Adjustment type</label><select id="adjustType" required><option value="damage">Damaged goods (reduce stock)</option><option value="missing">Missing / lost goods (reduce stock)</option><option value="count_down">Physical count correction (reduce stock)</option><option value="count_up">Physical count correction (increase stock)</option></select></div>
+    <div><label>Quantity</label><input id="adjustQty" type="number" min="0.01" step="0.01" required></div>
+    <div><label>Reason / notes</label><input id="adjustReason" required placeholder="Explain why stock is changing"></div>
+  </div><p class="notice">Reductions cannot be greater than the available stock. Every adjustment is saved in stock movement history.</p><button class="primary" style="margin-top:12px">Save Stock Adjustment</button></form></div>
+  <div class="panel"><h3>Stock Adjustment History</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Product</th><th>Type</th><th>Quantity</th><th>Reason</th></tr></thead><tbody id="stockAdjustmentTable"></tbody></table></div></div>
+</section>
 <section class="page" id="account">
   <div><h2>Account & Password</h2><p class="muted">Change the password you use to sign in to B Mart.</p></div>
   <div class="panel" style="max-width:560px">
@@ -257,6 +268,7 @@ async function enterApp(user) {
   el("showAddProduct").style.display = userRole === "owner" ? "inline-block" : "none";
   el("reportsNav").style.display = userRole === "owner" ? "block" : "none";
   el("purchasesNav").style.display = userRole === "owner" ? "block" : "none";
+  el("stockAdjustmentsNav").style.display = userRole === "owner" ? "block" : "none";
   el("ownerDashboardSummary").style.display = userRole === "owner" ? "block" : "none";
   el("expenseDate").value = new Date().toISOString().slice(0,10);
   await loadProducts(); await loadDashboard(); await loadSales(); await loadExpenses(); await loadExpired(); await loadSuppliers(); if (userRole === "owner") { await loadReports(); await loadPurchaseOptions(); await loadPurchases(); }
@@ -274,6 +286,7 @@ document.querySelectorAll("nav button").forEach(button => {
     if (button.dataset.page === "suppliers") loadSuppliers();
     if (button.dataset.page === "purchases" && userRole === "owner") { loadPurchaseOptions(); loadPurchases(); }
     if (button.dataset.page === "expired") loadExpired();
+    if (button.dataset.page === "stockAdjustments" && userRole === "owner") loadStockAdjustments();
   });
 });
 el("passwordForm").addEventListener("submit", async e => {
@@ -513,6 +526,29 @@ el('expiredForm').addEventListener('submit',async e=>{
  const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'expired',quantity,reference:null,notes:'Expiry date: '+expiry+' · '+reason,created_by:currentUser.id});
  if(moveError){await db.from('products').update({stock_qty:Number(product.stock_qty)}).eq('id',product_id);return notify('Expired record failed; stock deduction was reversed: '+moveError.message);}
  e.target.reset(); notify('Expired goods recorded and stock reduced.'); await loadProducts(); await loadExpired(); await loadDashboard();
+});
+
+
+async function loadStockAdjustments(){
+ if(userRole!=='owner') return notify('Only the owner can manage stock adjustments.');
+ el('adjustProduct').innerHTML='<option value="">Choose product</option>'+products.map(x=>`<option value="${x.id}">${escapeHTML(x.name)} (stock: ${Number(x.stock_qty||0)})</option>`).join('');
+ const {data,error}=await db.from('stock_movements').select('product_id,quantity,notes,created_at').eq('movement_type','adjustment').order('created_at',{ascending:false}).limit(150);
+ if(error) return notify('Stock adjustment history: '+error.message);
+ const names={}; products.forEach(x=>names[x.id]=x.name);
+ el('stockAdjustmentTable').innerHTML=(data||[]).map(x=>{const note=x.notes||'';const type=note.split(' · ')[0]||'Adjustment';return `<tr><td>${new Date(x.created_at).toLocaleString()}</td><td>${escapeHTML(names[x.product_id]||'Product')}</td><td>${escapeHTML(type)}</td><td>${Number(x.quantity)}</td><td>${escapeHTML(note)}</td></tr>`;}).join('')||'<tr><td colspan="5">No stock adjustments recorded yet.</td></tr>';
+}
+el('stockAdjustmentForm').addEventListener('submit',async e=>{
+ e.preventDefault(); if(userRole!=='owner') return notify('Only the owner can manage stock adjustments.');
+ const product_id=el('adjustProduct').value, type=el('adjustType').value, quantity=Number(el('adjustQty').value), reason=el('adjustReason').value.trim();
+ const product=products.find(x=>x.id===product_id); if(!product||!Number.isFinite(quantity)||quantity<=0||!reason) return notify('Complete all stock adjustment details correctly.');
+ const reduce=type!=='count_up', current=Number(product.stock_qty||0); if(reduce&&quantity>current) return notify('Adjustment quantity cannot be greater than available stock.');
+ const next=reduce?current-quantity:current+quantity;
+ const {error:updateError}=await db.from('products').update({stock_qty:next}).eq('id',product_id);
+ if(updateError) return notify('Could not update stock: '+updateError.message);
+ const labels={damage:'Damaged goods (stock reduced)',missing:'Missing / lost goods (stock reduced)',count_down:'Physical count correction (stock reduced)',count_up:'Physical count correction (stock increased)'};
+ const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'adjustment',quantity,reference:null,notes:labels[type]+' · '+reason,created_by:currentUser.id});
+ if(moveError){await db.from('products').update({stock_qty:current}).eq('id',product_id);return notify('Adjustment record failed; stock update was reversed: '+moveError.message);}
+ e.target.reset(); notify('Stock adjustment saved successfully.'); await loadProducts(); await loadStockAdjustments(); await loadDashboard();
 });
 
 startApp();
