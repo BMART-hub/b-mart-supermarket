@@ -551,6 +551,298 @@ el('stockAdjustmentForm').addEventListener('submit',async e=>{
  e.target.reset(); notify('Stock adjustment saved successfully.'); await loadProducts(); await loadStockAdjustments(); await loadDashboard();
 });
 
+// =====================================
+// B MART RETURNS & REFUNDS MANAGEMENT
+// =====================================
+
+// Add Returns & Refunds to the navigation
+const returnsNav = document.createElement("button");
+returnsNav.dataset.page = "returns";
+returnsNav.textContent = "↩ Returns & Refunds";
+
+const expiredNav = document.querySelector('nav button[data-page="expired"]');
+expiredNav.insertAdjacentElement("afterend", returnsNav);
+
+// Create the Returns page
+const returnsPage = document.createElement("section");
+returnsPage.className = "page";
+returnsPage.id = "returns";
+
+returnsPage.innerHTML = `
+  <div class="row">
+    <div>
+      <h2>Returns & Refunds</h2>
+      <p class="muted">Record customer returns and refunds.</p>
+    </div>
+    <button class="primary" onclick="loadReturns()">Refresh</button>
+  </div>
+
+  <div class="panel">
+    <h3>Record a Customer Return</h3>
+    <form id="returnForm">
+      <div class="form-grid">
+        <div>
+          <label>Original receipt number (optional)</label>
+          <input id="returnReceipt" placeholder="Enter receipt number">
+        </div>
+        <div>
+          <label>Product</label>
+          <select id="returnProduct" required></select>
+        </div>
+        <div>
+          <label>Quantity returned</label>
+          <input id="returnQty" type="number" min="0.01" step="0.01" required>
+        </div>
+        <div>
+          <label>Item condition</label>
+          <select id="returnCondition" required>
+            <option value="resellable">Good condition – return to stock</option>
+            <option value="damaged">Damaged – do not return to stock</option>
+          </select>
+        </div>
+        <div>
+          <label>Refund amount (GH₵)</label>
+          <input id="returnAmount" type="number" min="0" step="0.01" required>
+        </div>
+        <div>
+          <label>Refund method</label>
+          <select id="returnMethod" required>
+            <option value="cash">Cash</option>
+            <option value="momo">Mobile Money</option>
+            <option value="card">Card</option>
+          </select>
+        </div>
+        <div>
+          <label>Reason for return</label>
+          <input id="returnReason" required placeholder="e.g. Wrong product or faulty item">
+        </div>
+      </div>
+
+      <p class="notice">
+        Resellable goods will increase available stock.
+        Damaged goods will not increase stock.
+        This records the refund; it does not transfer money automatically.
+      </p>
+
+      <button class="primary" id="saveReturnButton" style="margin-top:12px">
+        Save Return & Refund
+      </button>
+    </form>
+  </div>
+
+  <div class="panel">
+    <h3>Returns History</h3>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Receipt</th>
+            <th>Product</th>
+            <th>Quantity</th>
+            <th>Condition</th>
+            <th>Refund</th>
+            <th>Method</th>
+            <th>Reason</th>
+            <th>Stock</th>
+          </tr>
+        </thead>
+        <tbody id="returnsTable"></tbody>
+      </table>
+    </div>
+  </div>
+`;
+
+document.querySelector("main").insertBefore(
+  returnsPage,
+  document.getElementById("account")
+);
+
+// Update navigation so the new page works
+returnsNav.addEventListener("click", () => {
+  document.querySelectorAll("nav button").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".page").forEach(p => p.classList.remove("active"));
+
+  returnsNav.classList.add("active");
+  returnsPage.classList.add("active");
+
+  loadReturns();
+});
+
+// Populate the product list
+function loadReturnProductOptions() {
+  el("returnProduct").innerHTML =
+    '<option value="">Choose product</option>' +
+    products.map(p =>
+      `<option value="${p.id}">${escapeHTML(p.name)} (Stock: ${Number(p.stock_qty)})</option>`
+    ).join("");
+}
+
+// Suggest refund amount using selling price and quantity
+function updateSuggestedRefund() {
+  const product = products.find(p => p.id === el("returnProduct").value);
+  const quantity = Number(el("returnQty").value || 0);
+
+  if (product && quantity > 0) {
+    el("returnAmount").value =
+      (Number(product.selling_price) * quantity).toFixed(2);
+  }
+}
+
+el("returnProduct").addEventListener("change", updateSuggestedRefund);
+el("returnQty").addEventListener("input", updateSuggestedRefund);
+
+// Load returns history
+async function loadReturns() {
+  if (!currentUser) return;
+
+  loadReturnProductOptions();
+
+  const { data, error } = await db
+    .from("sales_returns")
+    .select("id,receipt_number,product_name,quantity,refund_amount,refund_method,item_condition,reason,returned_to_stock,created_at")
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) {
+    return notify("Returns history: " + error.message);
+  }
+
+  el("returnsTable").innerHTML = (data || []).map(r => `
+    <tr>
+      <td>${new Date(r.created_at).toLocaleString()}</td>
+      <td>${escapeHTML(r.receipt_number || "—")}</td>
+      <td>${escapeHTML(r.product_name)}</td>
+      <td>${Number(r.quantity)}</td>
+      <td>${escapeHTML(r.item_condition)}</td>
+      <td>${money(r.refund_amount)}</td>
+      <td>${escapeHTML(r.refund_method)}</td>
+      <td>${escapeHTML(r.reason)}</td>
+      <td>${r.returned_to_stock ? "Yes" : "No"}</td>
+    </tr>
+  `).join("") || '<tr><td colspan="9">No returns recorded yet.</td></tr>';
+}
+
+// Save a customer return
+el("returnForm").addEventListener("submit", async e => {
+  e.preventDefault();
+
+  if (!currentUser) return notify("Please sign in again.");
+
+  const button = el("saveReturnButton");
+  if (button.disabled) return;
+
+  const productId = el("returnProduct").value;
+  const quantity = Number(el("returnQty").value);
+  const refundAmount = Number(el("returnAmount").value);
+  const condition = el("returnCondition").value;
+  const method = el("returnMethod").value;
+  const reason = el("returnReason").value.trim();
+  const receipt = el("returnReceipt").value.trim();
+
+  const product = products.find(p => p.id === productId);
+
+  if (!product) return notify("Please choose a valid product.");
+  if (!Number.isFinite(quantity) || quantity <= 0)
+    return notify("Enter a quantity greater than zero.");
+  if (!Number.isFinite(refundAmount) || refundAmount < 0)
+    return notify("Enter a valid refund amount.");
+  if (!reason) return notify("Please enter the reason for the return.");
+
+  const currentStock = Number(product.stock_qty || 0);
+
+  // Only resellable goods go back into available stock
+  const returnToStock = condition === "resellable";
+  const newStock = returnToStock ? currentStock + quantity : currentStock;
+
+  button.disabled = true;
+  button.textContent = "Saving...";
+
+  try {
+    // Update stock first if the goods can be resold
+    if (returnToStock) {
+      const { error: stockError } = await db
+        .from("products")
+        .update({ stock_qty: newStock })
+        .eq("id", productId);
+
+      if (stockError) {
+        notify("Could not update stock: " + stockError.message);
+        return;
+      }
+    }
+
+    // Save the return record
+    const returnRecord = {
+      receipt_number: receipt || null,
+      product_id: productId,
+      product_name: product.name,
+      quantity,
+      refund_amount: refundAmount,
+      refund_method: method,
+      item_condition: condition,
+      reason,
+      returned_to_stock: returnToStock,
+      recorded_by: currentUser.id
+    };
+
+    const { error: returnError } = await db
+      .from("sales_returns")
+      .insert(returnRecord);
+
+    if (returnError) {
+      // Reverse stock update if the return record could not be saved
+      if (returnToStock) {
+        await db.from("products")
+          .update({ stock_qty: currentStock })
+          .eq("id", productId);
+      }
+
+      notify("Return was not saved: " + returnError.message);
+      return;
+    }
+
+    // Record the stock movement for audit history
+    const { error: movementError } = await db
+      .from("stock_movements")
+      .insert({
+        product_id: productId,
+        movement_type: "return",
+        quantity,
+        reference: receipt || null,
+        notes: returnToStock
+          ? "Customer return · Resellable · " + reason
+          : "Customer return · Damaged — not returned to stock · " + reason,
+        created_by: currentUser.id
+      });
+
+    e.target.reset();
+
+    await loadProducts();
+    await loadDashboard();
+    await loadReturns();
+
+    if (movementError) {
+      notify("Return saved, but stock movement history could not be saved: " + movementError.message);
+    } else {
+      notify("Customer return and refund recorded successfully.");
+    }
+
+  } catch (error) {
+    notify("Something went wrong: " + error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Save Return & Refund";
+  }
+});
+
+// Make sure the page is ready when staff sign in
+const originalEnterAppForReturns = enterApp;
+enterApp = async function(user) {
+  await originalEnterAppForReturns(user);
+  if (currentUser) await loadReturns();
+};
+
 startApp();
 </script>
 </body>
