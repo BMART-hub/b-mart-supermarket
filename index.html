@@ -89,6 +89,7 @@ th{color:var(--muted);font-size:12px}
   <button data-page="products">▤ Products</button>
   <button data-page="sales">▧ Sales History</button>
   <button data-page="expenses">▤ Expenses</button>
+  <button data-page="suppliers">🏪 Suppliers</button>
   <button data-page="purchases" id="purchasesNav" style="display:none">📦 Purchases</button>
   <button data-page="expired">⚠ Expired Goods</button>
   <button data-page="reports" id="reportsNav" style="display:none">▦ Business Reports</button>
@@ -170,6 +171,16 @@ th{color:var(--muted);font-size:12px}
   <div class="panel"><h3>Sales by Cashier</h3><div class="table-wrap"><table><thead><tr><th>Cashier</th><th>Transactions</th><th>Sales</th></tr></thead><tbody id="cashierSalesTable"></tbody></table></div></div>
   <p class="muted">Net operating profit = gross profit minus expenses recorded in B Mart. It does not include costs that have not been entered.</p>
 </section>
+<section class="page" id="suppliers">
+  <div class="row"><div><h2>Suppliers</h2><p class="muted">Register suppliers so they can be selected when recording purchases.</p></div><button class="primary" onclick="loadSuppliers()">Refresh</button></div>
+  <div class="panel"><h3>Add a Supplier</h3><form id="supplierForm"><div class="form-grid">
+    <div><label>Supplier name</label><input id="supplierName" required placeholder="Business or supplier name"></div>
+    <div><label>Phone number</label><input id="supplierPhone" type="tel" placeholder="Phone number"></div>
+    <div><label>Email address</label><input id="supplierEmail" type="email" placeholder="Email (optional)"></div>
+    <div><label>Address</label><input id="supplierAddress" placeholder="Business address"></div>
+  </div><button class="primary" style="margin-top:15px">Save Supplier</button></form></div>
+  <div class="panel"><h3>Registered Suppliers</h3><div class="table-wrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Address</th></tr></thead><tbody id="suppliersTable"></tbody></table></div></div>
+</section>
 <section class="page" id="purchases">
   <div class="row"><div><h2>Purchases & Stock Receiving</h2><p class="muted">Owner-only: record goods received from suppliers.</p></div><button class="primary" onclick="loadPurchases()">Refresh</button></div>
   <div class="panel"><h3>Record a Purchase</h3><form id="purchaseForm"><div class="form-grid">
@@ -248,7 +259,7 @@ async function enterApp(user) {
   el("purchasesNav").style.display = userRole === "owner" ? "block" : "none";
   el("ownerDashboardSummary").style.display = userRole === "owner" ? "block" : "none";
   el("expenseDate").value = new Date().toISOString().slice(0,10);
-  await loadProducts(); await loadDashboard(); await loadSales(); await loadExpenses(); await loadExpired(); if (userRole === "owner") { await loadReports(); await loadPurchaseOptions(); await loadPurchases(); }
+  await loadProducts(); await loadDashboard(); await loadSales(); await loadExpenses(); await loadExpired(); await loadSuppliers(); if (userRole === "owner") { await loadReports(); await loadPurchaseOptions(); await loadPurchases(); }
 }
 async function logout() { await db.auth.signOut(); showLogin(); }
 document.querySelectorAll("nav button").forEach(button => {
@@ -260,6 +271,7 @@ document.querySelectorAll("nav button").forEach(button => {
     if (button.dataset.page === "sales") loadSales();
     if (button.dataset.page === "expenses") loadExpenses();
     if (button.dataset.page === "reports") loadReports();
+    if (button.dataset.page === "suppliers") loadSuppliers();
     if (button.dataset.page === "purchases" && userRole === "owner") { loadPurchaseOptions(); loadPurchases(); }
     if (button.dataset.page === "expired") loadExpired();
   });
@@ -446,6 +458,20 @@ async function loadPurchaseOptions(){
  const opts='<option value="">Choose product</option>'+(prods||[]).map(x=>`<option value="${x.id}">${escapeHTML(x.name)} (stock: ${Number(x.stock_qty||0)})</option>`).join('');
  el('purchaseProduct').innerHTML=opts;
 }
+async function loadSuppliers(){
+ const {data,error}=await db.from('suppliers').select('id,name,phone,email,address,created_at').order('name');
+ if(error) return notify('Could not load suppliers: '+error.message);
+ el('suppliersTable').innerHTML=(data||[]).map(x=>`<tr><td>${escapeHTML(x.name)}</td><td>${escapeHTML(x.phone||'—')}</td><td>${escapeHTML(x.email||'—')}</td><td>${escapeHTML(x.address||'—')}</td></tr>`).join('')||'<tr><td colspan="4">No suppliers registered yet.</td></tr>';
+ const options='<option value="">Choose supplier</option>'+(data||[]).map(x=>`<option value="${x.id}">${escapeHTML(x.name)}</option>`).join('');
+ if(el('purchaseSupplier')) el('purchaseSupplier').innerHTML=options;
+}
+el('supplierForm').addEventListener('submit',async e=>{
+ e.preventDefault(); const name=el('supplierName').value.trim(); if(!name) return notify('Enter the supplier name.');
+ const payload={name,phone:el('supplierPhone').value.trim()||null,email:el('supplierEmail').value.trim()||null,address:el('supplierAddress').value.trim()||null};
+ const {error}=await db.from('suppliers').insert(payload);
+ if(error) return notify('Could not save supplier: '+error.message+' Check supplier table permissions.');
+ e.target.reset(); notify('Supplier saved successfully.'); await loadSuppliers();
+});
 async function loadPurchases(){
  if(userRole!=='owner') return;
  const {data,error}=await db.from('purchases').select('id,supplier_id,invoice_number,total_amount,status,created_at').order('created_at',{ascending:false}).limit(100);
