@@ -89,6 +89,8 @@ th{color:var(--muted);font-size:12px}
   <button data-page="products">▤ Products</button>
   <button data-page="sales">▧ Sales History</button>
   <button data-page="expenses">▤ Expenses</button>
+  <button data-page="purchases" id="purchasesNav" style="display:none">📦 Purchases</button>
+  <button data-page="expired">⚠ Expired Goods</button>
   <button data-page="reports" id="reportsNav" style="display:none">▦ Business Reports</button>
   <button data-page="account">⚙ Account & Password</button>
 </nav>
@@ -168,6 +170,27 @@ th{color:var(--muted);font-size:12px}
   <div class="panel"><h3>Sales by Cashier</h3><div class="table-wrap"><table><thead><tr><th>Cashier</th><th>Transactions</th><th>Sales</th></tr></thead><tbody id="cashierSalesTable"></tbody></table></div></div>
   <p class="muted">Net operating profit = gross profit minus expenses recorded in B Mart. It does not include costs that have not been entered.</p>
 </section>
+<section class="page" id="purchases">
+  <div class="row"><div><h2>Purchases & Stock Receiving</h2><p class="muted">Owner-only: record goods received from suppliers.</p></div><button class="primary" onclick="loadPurchases()">Refresh</button></div>
+  <div class="panel"><h3>Record a Purchase</h3><form id="purchaseForm"><div class="form-grid">
+    <div><label>Supplier</label><select id="purchaseSupplier" required></select></div>
+    <div><label>Invoice number</label><input id="purchaseInvoice" placeholder="Invoice number (optional)"></div>
+    <div><label>Product</label><select id="purchaseProduct" required></select></div>
+    <div><label>Quantity received</label><input id="purchaseQty" type="number" min="0.01" step="0.01" required></div>
+    <div><label>Unit cost (GH₵)</label><input id="purchaseCost" type="number" min="0" step="0.01" required></div>
+  </div><p class="notice">This form records one product per purchase. Stock is increased when the purchase is saved.</p><button class="primary" style="margin-top:12px">Save Purchase & Update Stock</button></form></div>
+  <div class="panel"><h3>Purchase History</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Supplier</th><th>Invoice</th><th>Total</th><th>Status</th></tr></thead><tbody id="purchaseTable"></tbody></table></div></div>
+</section>
+<section class="page" id="expired">
+  <div class="row"><div><h2>Expired Goods</h2><p class="muted">Record expired stock and remove it from available inventory.</p></div><button class="primary" onclick="loadExpired()">Refresh</button></div>
+  <div class="panel"><h3>Record Expired Goods</h3><form id="expiredForm"><div class="form-grid">
+    <div><label>Product</label><select id="expiredProduct" required></select></div>
+    <div><label>Quantity expired</label><input id="expiredQty" type="number" min="0.01" step="0.01" required></div>
+    <div><label>Expiry date</label><input id="expiredDate" type="date" required></div>
+    <div><label>Reason / notes</label><input id="expiredReason" required placeholder="e.g. Passed expiry date"></div>
+  </div><p class="notice">The quantity will be deducted from current stock. Check the quantity carefully before saving.</p><button class="primary" style="margin-top:12px">Record Expired Goods</button></form></div>
+  <div class="panel"><h3>Expired Goods History</h3><div class="table-wrap"><table><thead><tr><th>Date recorded</th><th>Product</th><th>Quantity</th><th>Expiry date & notes</th></tr></thead><tbody id="expiredTable"></tbody></table></div></div>
+</section>
 <section class="page" id="account">
   <div><h2>Account & Password</h2><p class="muted">Change the password you use to sign in to B Mart.</p></div>
   <div class="panel" style="max-width:560px">
@@ -222,9 +245,10 @@ async function enterApp(user) {
   el("addProductPanel").style.display = userRole === "owner" ? "block" : "none";
   el("showAddProduct").style.display = userRole === "owner" ? "inline-block" : "none";
   el("reportsNav").style.display = userRole === "owner" ? "block" : "none";
+  el("purchasesNav").style.display = userRole === "owner" ? "block" : "none";
   el("ownerDashboardSummary").style.display = userRole === "owner" ? "block" : "none";
   el("expenseDate").value = new Date().toISOString().slice(0,10);
-  await loadProducts(); await loadDashboard(); await loadSales(); await loadExpenses(); if (userRole === "owner") await loadReports();
+  await loadProducts(); await loadDashboard(); await loadSales(); await loadExpenses(); await loadExpired(); if (userRole === "owner") { await loadReports(); await loadPurchaseOptions(); await loadPurchases(); }
 }
 async function logout() { await db.auth.signOut(); showLogin(); }
 document.querySelectorAll("nav button").forEach(button => {
@@ -236,6 +260,8 @@ document.querySelectorAll("nav button").forEach(button => {
     if (button.dataset.page === "sales") loadSales();
     if (button.dataset.page === "expenses") loadExpenses();
     if (button.dataset.page === "reports") loadReports();
+    if (button.dataset.page === "purchases" && userRole === "owner") { loadPurchaseOptions(); loadPurchases(); }
+    if (button.dataset.page === "expired") loadExpired();
   });
 });
 el("passwordForm").addEventListener("submit", async e => {
@@ -407,6 +433,61 @@ async function loadReports(){
   const cashierIds=Object.keys(cashiers).filter(x=>x!=="unknown");let profileNames={};if(cashierIds.length){const {data:ps}=await db.from("profiles").select("id,full_name").in("id",cashierIds);(ps||[]).forEach(x=>profileNames[x.id]=x.full_name||"Staff");}
   el("cashierSalesTable").innerHTML=Object.entries(cashiers).sort((a,b)=>b[1].total-a[1].total).map(([id,v])=>`<tr><td>${escapeHTML(profileNames[id]||"Staff")}</td><td>${v.count}</td><td>${money(v.total)}</td></tr>`).join("")||'<tr><td colspan="3">No sales for this period.</td></tr>';
 }
+
+
+async function loadPurchaseOptions(){
+ if(userRole!=='owner') return;
+ const [{data:suppliers,error:se},{data:prods,error:pe}]=await Promise.all([
+  db.from('suppliers').select('id,name').order('name'),
+  db.from('products').select('id,name,stock_qty,cost_price').order('name')
+ ]);
+ if(se) return notify('Suppliers: '+se.message); if(pe) return notify('Products: '+pe.message);
+ el('purchaseSupplier').innerHTML='<option value="">Choose supplier</option>'+(suppliers||[]).map(x=>`<option value="${x.id}">${escapeHTML(x.name)}</option>`).join('');
+ const opts='<option value="">Choose product</option>'+(prods||[]).map(x=>`<option value="${x.id}">${escapeHTML(x.name)} (stock: ${Number(x.stock_qty||0)})</option>`).join('');
+ el('purchaseProduct').innerHTML=opts;
+}
+async function loadPurchases(){
+ if(userRole!=='owner') return;
+ const {data,error}=await db.from('purchases').select('id,supplier_id,invoice_number,total_amount,status,created_at').order('created_at',{ascending:false}).limit(100);
+ if(error) return notify('Purchase history: '+error.message);
+ const rows=data||[], ids=[...new Set(rows.map(x=>x.supplier_id).filter(Boolean))]; let names={};
+ if(ids.length){const {data:ss}=await db.from('suppliers').select('id,name').in('id',ids);(ss||[]).forEach(x=>names[x.id]=x.name);}
+ el('purchaseTable').innerHTML=rows.map(x=>`<tr><td>${new Date(x.created_at).toLocaleString()}</td><td>${escapeHTML(names[x.supplier_id]||'Supplier')}</td><td>${escapeHTML(x.invoice_number||'—')}</td><td>${money(x.total_amount)}</td><td>${escapeHTML(x.status||'—')}</td></tr>`).join('')||'<tr><td colspan="5">No purchases recorded yet.</td></tr>';
+}
+el('purchaseForm').addEventListener('submit',async e=>{
+ e.preventDefault(); if(userRole!=='owner') return notify('Only the owner can record purchases.');
+ const supplier_id=el('purchaseSupplier').value, product_id=el('purchaseProduct').value, quantity=Number(el('purchaseQty').value), unit_cost=Number(el('purchaseCost').value), invoice_number=el('purchaseInvoice').value.trim()||null;
+ if(!supplier_id||!product_id||quantity<=0||unit_cost<0) return notify('Complete the purchase details correctly.');
+ const total_amount=quantity*unit_cost;
+ const {data:purchase,error}=await db.from('purchases').insert({supplier_id,invoice_number,total_amount,status:'received'}).select('id').single();
+ if(error) return notify('Could not save purchase: '+error.message);
+ const {error:itemError}=await db.from('purchase_items').insert({purchase_id:purchase.id,product_id,quantity,unit_cost});
+ if(itemError){await db.from('purchases').delete().eq('id',purchase.id);return notify('Purchase item was not saved: '+itemError.message);}
+ const product=products.find(x=>x.id===product_id); const {error:updateError}=await db.from('products').update({stock_qty:Number(product?.stock_qty||0)+quantity,cost_price:unit_cost}).eq('id',product_id);
+ if(updateError) return notify('Purchase saved, but stock update failed. Please contact support: '+updateError.message);
+ const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'purchase',quantity,reference:purchase.id,notes:'Purchase received'+(invoice_number?' · Invoice '+invoice_number:''),created_by:currentUser.id});
+ if(moveError) notify('Stock updated. Movement history warning: '+moveError.message); else notify('Purchase saved and stock increased.');
+ e.target.reset(); await loadProducts(); await loadPurchaseOptions(); await loadPurchases(); await loadDashboard();
+});
+async function loadExpired(){
+ if(!currentUser) return;
+ const opts='<option value="">Choose product</option>'+products.map(x=>`<option value="${x.id}">${escapeHTML(x.name)} (stock: ${Number(x.stock_qty||0)})</option>`).join('');
+ el('expiredProduct').innerHTML=opts;
+ const {data,error}=await db.from('stock_movements').select('product_id,quantity,reference,notes,created_at').eq('movement_type','expired').order('created_at',{ascending:false}).limit(150);
+ if(error) return notify('Expired goods history: '+error.message);
+ const names={}; products.forEach(x=>names[x.id]=x.name);
+ el('expiredTable').innerHTML=(data||[]).map(x=>`<tr><td>${new Date(x.created_at).toLocaleString()}</td><td>${escapeHTML(names[x.product_id]||'Product')}</td><td>${Number(x.quantity)}</td><td>${escapeHTML(x.notes||'—')}</td></tr>`).join('')||'<tr><td colspan="4">No expired goods recorded yet.</td></tr>';
+}
+el('expiredForm').addEventListener('submit',async e=>{
+ e.preventDefault(); const product_id=el('expiredProduct').value, quantity=Number(el('expiredQty').value), expiry=el('expiredDate').value, reason=el('expiredReason').value.trim();
+ const product=products.find(x=>x.id===product_id); if(!product||quantity<=0||!expiry||!reason) return notify('Complete all expired-goods details.');
+ if(quantity>Number(product.stock_qty||0)) return notify('Expired quantity cannot be greater than available stock.');
+ const {error:updateError}=await db.from('products').update({stock_qty:Number(product.stock_qty)-quantity}).eq('id',product_id);
+ if(updateError) return notify('Could not reduce stock: '+updateError.message);
+ const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'expired',quantity,reference:null,notes:'Expiry date: '+expiry+' · '+reason,created_by:currentUser.id});
+ if(moveError){await db.from('products').update({stock_qty:Number(product.stock_qty)}).eq('id',product_id);return notify('Expired record failed; stock deduction was reversed: '+moveError.message);}
+ e.target.reset(); notify('Expired goods recorded and stock reduced.'); await loadProducts(); await loadExpired(); await loadDashboard();
+});
 
 startApp();
 </script>
