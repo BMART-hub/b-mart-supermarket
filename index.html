@@ -1031,6 +1031,232 @@ document.addEventListener("keydown", function(event) {
   renderProductGrid();
   event.target.focus();
 }, true);
+
+// =====================================
+// B MART PRODUCT EDITING FEATURE
+// =====================================
+
+let editingProductId = null;
+
+// Add a Cancel button automatically
+const editCancelButton = document.createElement("button");
+editCancelButton.type = "button";
+editCancelButton.id = "cancelProductEditButton";
+editCancelButton.className = "light";
+editCancelButton.textContent = "Cancel";
+editCancelButton.style.display = "none";
+editCancelButton.style.marginTop = "15px";
+
+el("productForm").appendChild(editCancelButton);
+
+// Edit an existing product
+function editProduct(id) {
+  if (userRole !== "owner") {
+    return notify("Only the owner can edit products.");
+  }
+
+  if (showingArchivedProducts) {
+    return notify("Restore this product before editing it.");
+  }
+
+  const product = products.find(p => p.id === id);
+
+  if (!product) return notify("Product not found.");
+
+  editingProductId = id;
+
+  el("newName").value = product.name || "";
+  el("newBarcode").value = product.barcode || "";
+  el("newCost").value = product.cost_price ?? 0;
+  el("newPrice").value = product.selling_price ?? 0;
+  el("newStock").value = product.stock_qty ?? 0;
+  el("newReorder").value = product.reorder_level ?? 0;
+  el("newUnit").value = product.unit || "pcs";
+
+  el("addProductPanel").querySelector("h3").textContent = "Edit Product";
+  el("productForm").querySelector("button[type='submit']").textContent = "Update Product";
+
+  editCancelButton.style.display = "inline-block";
+  el("showAddProduct").textContent = "Cancel Editing";
+  el("addProductPanel").style.display = "block";
+
+  el("addProductPanel").scrollIntoView({
+    behavior: "smooth",
+    block: "start"
+  });
+}
+
+// Cancel editing
+function cancelProductEdit() {
+  editingProductId = null;
+
+  el("productForm").reset();
+  el("newReorder").value = 5;
+  el("newUnit").value = "pcs";
+
+  el("addProductPanel").querySelector("h3").textContent = "Add New Product";
+  el("productForm").querySelector("button[type='submit']").textContent = "Save Product";
+
+  editCancelButton.style.display = "none";
+  el("showAddProduct").textContent = "+ Add Product";
+  el("addProductPanel").style.display = "none";
+}
+
+editCancelButton.addEventListener("click", cancelProductEdit);
+
+// Replace the product form submission safely.
+// Capture mode prevents the older submission handler from running.
+el("productForm").addEventListener("submit", async function(e) {
+  e.preventDefault();
+  e.stopImmediatePropagation();
+
+  if (userRole !== "owner") {
+    return notify("Only the owner can add or edit products.");
+  }
+
+  const product = {
+    name: el("newName").value.trim(),
+    barcode: el("newBarcode").value.trim() || null,
+    cost_price: Number(el("newCost").value),
+    selling_price: Number(el("newPrice").value),
+    stock_qty: Number(el("newStock").value),
+    reorder_level: Number(el("newReorder").value || 0),
+    unit: el("newUnit").value.trim() || "pcs"
+  };
+
+  if (!product.name) {
+    return notify("Enter the product name.");
+  }
+
+  if (![
+    product.cost_price,
+    product.selling_price,
+    product.stock_qty,
+    product.reorder_level
+  ].every(Number.isFinite)) {
+    return notify("Enter valid prices and stock quantities.");
+  }
+
+  if (
+    product.cost_price < 0 ||
+    product.selling_price < 0 ||
+    product.stock_qty < 0 ||
+    product.reorder_level < 0
+  ) {
+    return notify("Prices and stock cannot be negative.");
+  }
+
+  const wasEditing = Boolean(editingProductId);
+
+  const saveButton = el("productForm").querySelector("button[type='submit']");
+  saveButton.disabled = true;
+  saveButton.textContent = wasEditing ? "Updating..." : "Saving...";
+
+  try {
+    let result;
+
+    if (wasEditing) {
+      result = await db
+        .from("products")
+        .update(product)
+        .eq("id", editingProductId);
+    } else {
+      result = await db
+        .from("products")
+        .insert(product);
+    }
+
+    if (result.error) {
+      return notify(
+        (wasEditing ? "Could not update product: " : "Could not save product: ") +
+        result.error.message
+      );
+    }
+
+    editingProductId = null;
+
+    el("productForm").reset();
+    el("newReorder").value = 5;
+    el("newUnit").value = "pcs";
+
+    el("addProductPanel").querySelector("h3").textContent = "Add New Product";
+    saveButton.textContent = "Save Product";
+    editCancelButton.style.display = "none";
+
+    el("showAddProduct").textContent = "+ Add Product";
+    el("addProductPanel").style.display = "none";
+
+    await loadProducts();
+    await loadDashboard();
+
+    if (userRole === "owner") {
+      await loadReports();
+    }
+
+    notify(wasEditing
+      ? "Product updated successfully."
+      : "Product saved successfully."
+    );
+
+  } catch (error) {
+    notify("Something went wrong: " + error.message);
+
+  } finally {
+    saveButton.disabled = false;
+
+    if (!editingProductId) {
+      saveButton.textContent = "Save Product";
+    }
+  }
+
+}, true);
+
+// Add Edit buttons to the active product list
+const previousRenderProducts = renderProducts;
+
+renderProducts = function() {
+  previousRenderProducts();
+
+  const rows = el("productsTable").querySelectorAll("tr");
+
+  rows.forEach(row => {
+    if (row.children.length !== 6) return;
+
+    const productName = row.children[0].textContent;
+    const product = (
+      showingArchivedProducts ? archivedProducts : products
+    ).find(p => p.name === productName);
+
+    if (!product || userRole !== "owner") return;
+
+    if (!showingArchivedProducts) {
+      const actions = row.children[5];
+
+      actions.innerHTML = `
+        <button class="light" onclick="editProduct('${product.id}')">
+          Edit
+        </button>
+        <button class="danger" onclick="archiveProduct('${product.id}')">
+          Archive
+        </button>
+      `;
+    }
+  });
+};
+
+// Keep the Add Product button working correctly
+toggleAddProduct = function() {
+  if (editingProductId) {
+    cancelProductEdit();
+    return;
+  }
+
+  const panel = el("addProductPanel");
+
+  panel.style.display =
+    panel.style.display === "none" ? "block" : "none";
+};
+
 </script>
 </body>
 </html>
