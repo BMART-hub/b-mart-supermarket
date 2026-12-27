@@ -2300,6 +2300,125 @@ setInterval(() => {
     historyButton.style.display = userRole === "owner" ? "block" : "none";
   }
 }, 1000);
+// ==========================================
+// B MART AUTOMATIC MONEY ACCOUNTABILITY
+// ==========================================
+
+(function () {
+  const originalWeeklyReport = showWeeklyAccountability;
+
+  showWeeklyAccountability = async function () {
+    await originalWeeklyReport();
+
+    const modal = document.getElementById("weeklyAccountabilityModal");
+    if (!modal) return;
+
+    const cashInput = document.getElementById("weeklyCashHanded");
+    const momoInput = document.getElementById("weeklyMomoAccounted");
+    const withdrawnInput = document.getElementById("weeklyMomoWithdrawn");
+
+    if (!cashInput || !momoInput || !withdrawnInput) return;
+
+    const section = document.createElement("div");
+    section.id = "weeklyMoneyComparison";
+    section.style.cssText =
+      "background:#eef4f8;padding:15px;border-radius:10px;margin:15px 0;";
+
+    section.innerHTML = `
+      <h3>Automatic Money Accountability</h3>
+      <p>Enter the actual amounts collected above to see the differences.</p>
+
+      <p><b>Expected Cash Sales:</b>
+        <span id="expectedCashSales">GH₵0.00</span></p>
+      <p><b>Cash Handed Over:</b>
+        <span id="actualCashSales">GH₵0.00</span></p>
+      <p><b>Cash Difference:</b>
+        <span id="cashDifference">GH₵0.00</span></p>
+
+      <hr>
+
+      <p><b>Expected MoMo Sales:</b>
+        <span id="expectedMomoSales">GH₵0.00</span></p>
+      <p><b>MoMo Accounted For:</b>
+        <span id="actualMomoSales">GH₵0.00</span></p>
+      <p><b>MoMo Difference:</b>
+        <span id="momoDifference">GH₵0.00</span></p>
+
+      <hr>
+
+      <p><b>MoMo Withdrawn as Cash:</b>
+        <span id="withdrawnMomo">GH₵0.00</span></p>
+
+      <p style="font-size:12px;color:#555">
+        MoMo withdrawals are recorded separately. They are not added
+        to cash or MoMo collections again.
+      </p>
+    `;
+
+    const saveButton = modal.querySelector(
+      'button[onclick^="saveWeeklyAccountability"]'
+    );
+
+    if (saveButton) {
+      saveButton.parentNode.insertBefore(section, saveButton);
+    }
+
+    const moneyFormat = amount =>
+      "GH₵" + Number(amount || 0).toFixed(2);
+
+    function updateComparison() {
+      const paragraphs = modal.querySelectorAll("p");
+      let expectedCash = 0;
+      let expectedMomo = 0;
+
+      paragraphs.forEach(p => {
+        const text = p.textContent || "";
+        if (text.includes("Cash Sales:")) {
+          expectedCash = Number(
+            text.split("GH₵").pop().replace(/,/g, "").trim()
+          ) || 0;
+        }
+        if (text.includes("MoMo Sales:")) {
+          expectedMomo = Number(
+            text.split("GH₵").pop().replace(/,/g, "").trim()
+          ) || 0;
+        }
+      });
+
+      const actualCash = Number(cashInput.value || 0);
+      const actualMomo = Number(momoInput.value || 0);
+      const withdrawn = Number(withdrawnInput.value || 0);
+
+      const cashDiff = actualCash - expectedCash;
+      const momoDiff = actualMomo - expectedMomo;
+
+      document.getElementById("expectedCashSales").textContent =
+        moneyFormat(expectedCash);
+      document.getElementById("actualCashSales").textContent =
+        moneyFormat(actualCash);
+      document.getElementById("cashDifference").textContent =
+        moneyFormat(cashDiff) +
+        (cashDiff < 0 ? " (Shortage)" : cashDiff > 0 ? " (Excess)" : " (Balanced)");
+
+      document.getElementById("expectedMomoSales").textContent =
+        moneyFormat(expectedMomo);
+      document.getElementById("actualMomoSales").textContent =
+        moneyFormat(actualMomo);
+      document.getElementById("momoDifference").textContent =
+        moneyFormat(momoDiff) +
+        (momoDiff < 0 ? " (Shortage)" : momoDiff > 0 ? " (Excess)" : " (Balanced)");
+
+      document.getElementById("withdrawnMomo").textContent =
+        moneyFormat(withdrawn);
+    }
+
+    cashInput.addEventListener("input", updateComparison);
+    momoInput.addEventListener("input", updateComparison);
+    withdrawnInput.addEventListener("input", updateComparison);
+
+    updateComparison();
+  };
+})();
 </script>
 </body>
 </html>
