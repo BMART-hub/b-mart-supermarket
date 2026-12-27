@@ -1000,17 +1000,20 @@ enterApp = async function(user) {
 
 startApp();
 // =====================================
-// B MART USB / BLUETOOTH BARCODE SCANNER
+// B MART BARCODE SCANNER - FIXED VERSION
 // =====================================
 
 el("posSearch").placeholder = "Scan barcode or search product";
 
-el("posSearch").addEventListener("keydown", function(event) {
+document.addEventListener("keydown", function(event) {
+  if (event.target.id !== "posSearch") return;
   if (event.key !== "Enter") return;
 
   event.preventDefault();
+  event.stopImmediatePropagation();
 
-  const barcode = this.value.trim();
+  const barcode = event.target.value.trim();
+
   if (!barcode) return;
 
   const product = products.find(p =>
@@ -1018,22 +1021,16 @@ el("posSearch").addEventListener("keydown", function(event) {
   );
 
   if (!product) {
-    notify("Barcode not found. Check the product barcode.");
-    this.select();
+    notify("Barcode not found.");
     return;
   }
 
   addToCart(product.id);
 
-  this.value = "";
+  event.target.value = "";
   renderProductGrid();
-  this.focus();
-});
-
-document.querySelector('nav button[data-page="pos"]')
-  .addEventListener("click", function() {
-    setTimeout(() => el("posSearch").focus(), 100);
-  });
+  event.target.focus();
+}, true);
 </script>
 </body>
 </html>
