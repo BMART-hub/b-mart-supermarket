@@ -1833,7 +1833,12 @@ function updateDailyReportButton() {
 }
 
 updateDailyReportButton();
+// Fix Daily Sales Report button visibility
+const dailyReportButton = document.getElementById("bMartDailyReportButton");
 
+if (dailyReportButton) {
+  dailyReportButton.style.display = "block";
+}
 </script>
 </body>
 </html>
