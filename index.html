@@ -843,6 +843,161 @@ enterApp = async function(user) {
   if (currentUser) await loadReturns();
 };
 
+// =====================================
+// B MART PRODUCT ARCHIVE & RESTORE
+// =====================================
+
+let archivedProducts = [];
+let showingArchivedProducts = false;
+
+// Add the Archive/Restore controls to the Products page
+const productListRow = document.querySelector("#products .panel .row");
+const archiveToggle = document.createElement("button");
+
+archiveToggle.id = "archiveToggleButton";
+archiveToggle.className = "light";
+archiveToggle.textContent = "View Archived Products";
+archiveToggle.style.display = "none";
+
+productListRow.insertBefore(archiveToggle, el("showAddProduct"));
+
+const productHeader = el("productsTable").closest("table").querySelector("thead tr");
+if (!productHeader.querySelector(".product-actions-heading")) {
+  const heading = document.createElement("th");
+  heading.className = "product-actions-heading";
+  heading.textContent = "Actions";
+  productHeader.appendChild(heading);
+}
+
+archiveToggle.addEventListener("click", () => {
+  if (userRole !== "owner") return;
+
+  showingArchivedProducts = !showingArchivedProducts;
+  archiveToggle.textContent = showingArchivedProducts
+    ? "View Active Products"
+    : "View Archived Products";
+
+  renderProducts();
+});
+
+// Load active and archived products separately
+async function loadProducts() {
+  const { data, error } = await db
+    .from("products")
+    .select("id,name,barcode,cost_price,selling_price,stock_qty,reorder_level,unit,is_archived")
+    .order("name");
+
+  if (error) return notify("Products: " + error.message);
+
+  const allProducts = data || [];
+
+  products = allProducts.filter(p => !p.is_archived);
+  archivedProducts = allProducts.filter(p => p.is_archived);
+
+  renderProducts();
+  renderProductGrid();
+}
+
+// Display active products or archived products
+function renderProducts() {
+  const search = (el("productSearch").value || "").toLowerCase();
+
+  const source = showingArchivedProducts
+    ? archivedProducts
+    : products;
+
+  const list = source.filter(p =>
+    p.name.toLowerCase().includes(search) ||
+    (p.barcode || "").toLowerCase().includes(search)
+  );
+
+  el("productsTable").innerHTML = list.map(p => `
+    <tr>
+      <td>${escapeHTML(p.name)}</td>
+      <td>${escapeHTML(p.barcode || "—")}</td>
+      <td>${money(p.cost_price)}</td>
+      <td>${money(p.selling_price)}</td>
+      <td>${Number(p.stock_qty)} ${escapeHTML(p.unit || "")}</td>
+      <td>
+        ${userRole === "owner"
+          ? (showingArchivedProducts
+            ? `<button class="primary" onclick="restoreProduct('${p.id}')">Restore</button>`
+            : `<button class="danger" onclick="archiveProduct('${p.id}')">Archive</button>`)
+          : "—"}
+      </td>
+    </tr>
+  `).join("") || '<tr><td colspan="6">No products found.</td></tr>';
+}
+
+// Archive a product without deleting it
+async function archiveProduct(id) {
+  if (userRole !== "owner") {
+    return notify("Only the owner can archive products.");
+  }
+
+  const product = products.find(p => p.id === id);
+  if (!product) return notify("Product not found.");
+
+  if (!confirm(
+    "Archive " + product.name + "?\n\nIt will disappear from the active product list and POS. Its stock record and past sales will remain."
+  )) return;
+
+  const { error } = await db
+    .from("products")
+    .update({ is_archived: true })
+    .eq("id", id);
+
+  if (error) return notify("Could not archive product: " + error.message);
+
+  await loadProducts();
+  await loadDashboard();
+
+  notify(product.name + " has been archived.");
+}
+
+// Restore an archived product
+async function restoreProduct(id) {
+  if (userRole !== "owner") {
+    return notify("Only the owner can restore products.");
+  }
+
+  const product = archivedProducts.find(p => p.id === id);
+  if (!product) return notify("Archived product not found.");
+
+  if (!confirm("Restore " + product.name + " to the active product list?")) {
+    return;
+  }
+
+  const { error } = await db
+    .from("products")
+    .update({ is_archived: false })
+    .eq("id", id);
+
+  if (error) return notify("Could not restore product: " + error.message);
+
+  showingArchivedProducts = false;
+  archiveToggle.textContent = "View Archived Products";
+
+  await loadProducts();
+  await loadDashboard();
+
+  notify(product.name + " has been restored.");
+}
+
+// Only the owner can view archived products
+const originalArchiveEnterApp = enterApp;
+enterApp = async function(user) {
+  await originalArchiveEnterApp(user);
+
+  archiveToggle.style.display =
+    userRole === "owner" ? "inline-block" : "none";
+
+  showingArchivedProducts = false;
+  archiveToggle.textContent = "View Archived Products";
+
+  if (currentUser) renderProducts();
+};
+
 startApp();
 </script>
 </body>
