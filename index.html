@@ -1263,7 +1263,108 @@ const productSaveButton = document
 if (productSaveButton) {
   productSaveButton.type = "submit";
 }
+// =====================================
+// B MART PURCHASE CANCELLATION FEATURE
+// =====================================
 
+// Add an Actions column to Purchase History
+const purchaseHeader = document
+  .getElementById("purchaseTable")
+  .closest("table")
+  .querySelector("thead tr");
+
+if (!purchaseHeader.querySelector(".purchase-actions-heading")) {
+  const actionHeading = document.createElement("th");
+  actionHeading.className = "purchase-actions-heading";
+  actionHeading.textContent = "Actions";
+  purchaseHeader.appendChild(actionHeading);
+}
+
+// Replace Purchase History loader with one that includes Cancel buttons
+loadPurchases = async function() {
+  if (userRole !== "owner") return;
+
+  const { data, error } = await db
+    .from("purchases")
+    .select("id,supplier_id,invoice_number,total_amount,status,created_at")
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (error) {
+    return notify("Purchase history: " + error.message);
+  }
+
+  const rows = data || [];
+  const ids = [...new Set(rows.map(x => x.supplier_id).filter(Boolean))];
+  let names = {};
+
+  if (ids.length) {
+    const { data: suppliers, error: supplierError } = await db
+      .from("suppliers")
+      .select("id,name")
+      .in("id", ids);
+
+    if (supplierError) {
+      return notify("Could not load supplier names: " + supplierError.message);
+    }
+
+    (suppliers || []).forEach(x => {
+      names[x.id] = x.name;
+    });
+  }
+
+  el("purchaseTable").innerHTML = rows.map(x => `
+    <tr>
+      <td>${new Date(x.created_at).toLocaleString()}</td>
+      <td>${escapeHTML(names[x.supplier_id] || "Supplier")}</td>
+      <td>${escapeHTML(x.invoice_number || "—")}</td>
+      <td>${money(x.total_amount)}</td>
+      <td>
+        <span class="badge">${escapeHTML(x.status || "—")}</span>
+      </td>
+      <td>
+        ${x.status === "received"
+          ? `<button class="danger" onclick="cancelPurchase('${x.id}')">Cancel Purchase</button>`
+          : "—"}
+      </td>
+    </tr>
+  `).join("") || '<tr><td colspan="6">No purchases recorded yet.</td></tr>';
+};
+
+// Cancel a purchase safely through Supabase
+async function cancelPurchase(purchaseId) {
+  if (userRole !== "owner") {
+    return notify("Only the owner can cancel purchases.");
+  }
+
+  const confirmed = confirm(
+    "Are you sure you want to cancel this purchase?\n\n" +
+    "The stock received from this purchase will be deducted.\n" +
+    "The purchase record will remain in your history."
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const { data, error } = await db.rpc("cancel_purchase", {
+      p_purchase_id: purchaseId
+    });
+
+    if (error) {
+      return notify("Purchase cancellation failed: " + error.message);
+    }
+
+    notify(data || "Purchase cancelled successfully.");
+
+    await loadProducts();
+    await loadPurchases();
+    await loadPurchaseOptions();
+    await loadDashboard();
+
+  } catch (error) {
+    notify("Something went wrong: " + error.message);
+  }
+}
 </script>
 </body>
 </html>
