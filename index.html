@@ -2158,7 +2158,14 @@ const weeklyButton = document.getElementById("bMartWeeklyReportButton");
 if (weeklyButton) {
   weeklyButton.style.display = userRole === "owner" ? "block" : "none";
 }
+// Keep the weekly report button visible after owner login
+setInterval(() => {
+  const button = document.getElementById("bMartWeeklyReportButton");
 
+  if (button) {
+    button.style.display = userRole === "owner" ? "block" : "none";
+  }
+}, 1000);
 </script>
 </body>
 </html>
