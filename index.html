@@ -1255,7 +1255,14 @@ toggleAddProduct = function() {
 
   panel.style.display =
     panel.style.display === "none" ? "block" : "none";
-};
+};// B MART SAVE PRODUCT BUTTON FIX
+const productSaveButton = document
+  .getElementById("productForm")
+  .querySelector("button.primary");
+
+if (productSaveButton) {
+  productSaveButton.type = "submit";
+}
 
 </script>
 </body>
