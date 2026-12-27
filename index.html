@@ -999,6 +999,41 @@ enterApp = async function(user) {
 };
 
 startApp();
+// =====================================
+// B MART USB / BLUETOOTH BARCODE SCANNER
+// =====================================
+
+el("posSearch").placeholder = "Scan barcode or search product";
+
+el("posSearch").addEventListener("keydown", function(event) {
+  if (event.key !== "Enter") return;
+
+  event.preventDefault();
+
+  const barcode = this.value.trim();
+  if (!barcode) return;
+
+  const product = products.find(p =>
+    String(p.barcode || "").trim() === barcode
+  );
+
+  if (!product) {
+    notify("Barcode not found. Check the product barcode.");
+    this.select();
+    return;
+  }
+
+  addToCart(product.id);
+
+  this.value = "";
+  renderProductGrid();
+  this.focus();
+});
+
+document.querySelector('nav button[data-page="pos"]')
+  .addEventListener("click", function() {
+    setTimeout(() => el("posSearch").focus(), 100);
+  });
 </script>
 </body>
 </html>
