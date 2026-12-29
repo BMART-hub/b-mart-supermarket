@@ -94,6 +94,7 @@ th{color:var(--muted);font-size:12px}
   <button data-page="expired">⚠ Expired Goods</button>
   <button data-page="stockAdjustments" id="stockAdjustmentsNav" style="display:none">🛠 Stock Adjustments</button>
   <button data-page="reports" id="reportsNav" style="display:none">▦ Business Reports</button>
+  <button id="weeklyAccountabilityNav" type="button" onclick="showWeeklyAccountability()" style="display:none">📊 Weekly Accountability</button>
   <button data-page="account">⚙ Account & Password</button>
 </nav>
 <main>
@@ -169,7 +170,7 @@ th{color:var(--muted);font-size:12px}
   <div class="panel"><label>Report period</label><select id="reportPeriod" onchange="loadReports()"><option value="today">Today</option><option value="week">This week</option><option value="month" selected>This month</option><option value="all">All time</option></select></div>
   <div class="stats"><div class="stat"><small>Total Sales</small><strong id="reportSales">GH₵0.00</strong></div><div class="stat"><small>Cost of Goods Sold</small><strong id="reportCogs">GH₵0.00</strong></div><div class="stat"><small>Gross Profit</small><strong id="reportGross">GH₵0.00</strong></div><div class="stat"><small>Total Expenses</small><strong id="reportExpenses">GH₵0.00</strong></div><div class="stat"><small>Net Operating Profit</small><strong id="reportNet">GH₵0.00</strong></div><div class="stat"><small>Current Stock Value</small><strong id="reportStock">GH₵0.00</strong></div></div>
   <div class="panel"><h3>Top-Selling Products</h3><div class="table-wrap"><table><thead><tr><th>Product</th><th>Quantity sold</th><th>Sales value</th></tr></thead><tbody id="topProductsTable"></tbody></table></div></div>
-  <div class="panel"><h3>Sales by Cashier</h3><div class="table-wrap"><table><thead><tr><th>Cashier</th><th>Transactions</th><th>Sales</th></tr></thead><tbody id="cashierSalesTable"></tbody></table></div></div>
+  <div class="panel"><h3>Sales by Cashier</h3><div class="table-wrap"><table><thead><tr><th>Account</th><th>Transactions</th><th>Sales</th></tr></thead><tbody id="cashierSalesTable"></tbody></table></div></div>
   <p class="muted">Net operating profit = gross profit minus expenses recorded in B Mart. It does not include costs that have not been entered.</p>
 </section>
 <section class="page" id="suppliers">
@@ -214,10 +215,28 @@ th{color:var(--muted);font-size:12px}
   <div class="panel"><h3>Stock Adjustment History</h3><div class="table-wrap"><table><thead><tr><th>Date</th><th>Product</th><th>Type</th><th>Quantity</th><th>Reason</th></tr></thead><tbody id="stockAdjustmentTable"></tbody></table></div></div>
 </section>
 <section class="page" id="account">
-  <div><h2>Account & Password</h2><p class="muted">Change the password you use to sign in to B Mart.</p></div>
+  <div><h2>Account & Password</h2><p class="muted">Update your staff name and change your password.</p></div>
   <div class="panel" style="max-width:560px">
-    <h3>Set a new password</h3>
-    <p class="notice">Use at least 8 characters. You will use this password when signing in on your laptop or another device.</p>
+    <h3>Staff name</h3>
+    <p class="notice">Enter the name you want the owner to see in Sales History and Business Reports. Each staff member should sign in to their own account and enter their own name.</p>
+    <form id="staffNameForm">
+      <label>Your full name</label><input id="staffFullName" type="text" maxlength="100" autocomplete="name" required placeholder="Enter your name">
+      <button class="primary" type="submit" style="margin-top:16px">Save My Name</button>
+    </form>
+  </div>
+  <div class="panel" id="ownerCashierResetPanel" style="max-width:560px;display:none">
+    <h3>Reset a cashier password</h3>
+    <p class="notice">Owner only. Choose a cashier account and set a new password for that staff member. The cashier should receive the new password privately.</p>
+    <form id="ownerCashierResetForm">
+      <label>Cashier account</label><select id="resetCashierId" required><option value="">Loading cashier accounts...</option></select>
+      <label>New password for cashier</label><input id="ownerResetPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Enter a new password">
+      <label>Confirm new password</label><input id="ownerResetPasswordConfirm" type="password" minlength="8" autocomplete="new-password" required placeholder="Enter the same password again">
+      <button class="primary" type="submit" style="margin-top:16px">Reset Cashier Password</button>
+    </form>
+  </div>
+  <div class="panel" id="selfPasswordPanel" style="max-width:560px">
+    <h3>Change your password</h3>
+    <p class="notice" id="selfPasswordNotice">Use at least 8 characters. You will use this password when signing in on your laptop or another device.</p>
     <form id="passwordForm">
       <label>New password</label><input id="newPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Enter your new password">
       <label>Confirm new password</label><input id="confirmPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Enter the same password again">
@@ -237,8 +256,36 @@ let currentUser = null, userRole = null, products = [], cart = [];
 const money = n => "GH₵" + Number(n || 0).toFixed(2);
 const el = id => document.getElementById(id);
 function notify(message) {
-  const box = el("message"); box.textContent = message; box.style.display = "block";
-  setTimeout(() => box.style.display = "none", 3500);
+  const box = el("message");
+  if (!box) { window.alert(String(message)); return; }
+  box.textContent = String(message);
+  box.style.cssText = `
+    display:block !important;
+    position:fixed !important;
+    top:calc(env(safe-area-inset-top, 0px) + 18px) !important;
+    left:5% !important;
+    right:5% !important;
+    bottom:auto !important;
+    width:90% !important;
+    max-width:560px !important;
+    margin:0 auto !important;
+    padding:16px 18px !important;
+    box-sizing:border-box !important;
+    background:#172033 !important;
+    color:#ffffff !important;
+    border:2px solid #ffffff !important;
+    border-radius:12px !important;
+    box-shadow:0 8px 28px rgba(0,0,0,.45) !important;
+    font-size:16px !important;
+    line-height:1.45 !important;
+    font-weight:600 !important;
+    white-space:normal !important;
+    overflow-wrap:anywhere !important;
+    text-align:left !important;
+    z-index:2000000 !important;
+  `;
+  clearTimeout(window.bMartNotifyTimer);
+  window.bMartNotifyTimer = setTimeout(() => { box.style.display = "none"; }, 10000);
 }
 function escapeHTML(value) {
   return String(value ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -257,16 +304,29 @@ el("loginForm").addEventListener("submit", async e => {
 });
 async function enterApp(user) {
   currentUser = user;
-  const { data: profile, error } = await db.from("profiles").select("role").eq("id", user.id).single();
+  const { data: profile, error } = await db.from("profiles").select("role,full_name").eq("id", user.id).single();
   if (error || !profile || !["owner","cashier"].includes(profile.role)) {
     await db.auth.signOut(); showLogin(); return notify("Your account has no authorised staff profile. Contact the owner.");
   }
   userRole = profile.role;
+  el("staffFullName").value = profile.full_name || "";
+  el("ownerCashierResetPanel").style.display = userRole === "owner" ? "block" : "none";
+  el("selfPasswordPanel").style.display = userRole === "owner" ? "block" : "none";
+  if (userRole === "cashier") {
+    el("selfPasswordPanel").style.display = "block";
+    el("selfPasswordPanel").innerHTML = '<h3>Password changes</h3><p class="notice">Please contact the Owner if you need your password reset.</p>';
+  }
+  if (userRole === "owner") await loadCashierResetOptions();
+  const stocktakeButtonAfterLogin = document.getElementById("bMartStocktakeButton");
+  if (stocktakeButtonAfterLogin) {
+    stocktakeButtonAfterLogin.style.display = userRole === "owner" ? "block" : "none";
+  }
   el("userLabel").textContent = user.email + " · " + userRole.toUpperCase();
   el("loginScreen").style.display = "none"; el("app").style.display = "block";
   el("addProductPanel").style.display = userRole === "owner" ? "block" : "none";
   el("showAddProduct").style.display = userRole === "owner" ? "inline-block" : "none";
   el("reportsNav").style.display = userRole === "owner" ? "block" : "none";
+  el("weeklyAccountabilityNav").style.display = userRole === "owner" ? "block" : "none";
   el("purchasesNav").style.display = userRole === "owner" ? "block" : "none";
   el("stockAdjustmentsNav").style.display = userRole === "owner" ? "block" : "none";
   el("ownerDashboardSummary").style.display = userRole === "owner" ? "block" : "none";
@@ -289,6 +349,56 @@ document.querySelectorAll("nav button").forEach(button => {
     if (button.dataset.page === "stockAdjustments" && userRole === "owner") loadStockAdjustments();
   });
 });
+el("staffNameForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const fullName = el("staffFullName").value.trim();
+  if (!fullName) return notify("Please enter your full name.");
+  if (fullName.length > 100) return notify("Name must be 100 characters or fewer.");
+  const { data: { session }, error: sessionError } = await db.auth.getSession();
+  if (sessionError || !session || !currentUser) return notify("Your login session has expired. Please sign in again.");
+  const { error } = await db.from("profiles").update({ full_name: fullName }).eq("id", currentUser.id);
+  if (error) return notify("Could not save your name: " + error.message + ". The owner may need to allow staff to update their own name.");
+  notify("Your staff name has been saved.");
+  el("userLabel").textContent = fullName + " · " + userRole.toUpperCase();
+});
+
+async function loadCashierResetOptions() {
+  const select = el("resetCashierId");
+  select.innerHTML = '<option value="">Loading cashier accounts...</option>';
+  const { data, error } = await db.from("profiles").select("id,full_name").eq("role", "cashier").order("full_name");
+  if (error) {
+    select.innerHTML = '<option value="">Could not load cashier accounts</option>';
+    notify("Could not load cashier accounts: " + error.message);
+    return;
+  }
+  const cashiers = data || [];
+  select.innerHTML = '<option value="">Select a cashier</option>' + cashiers.map(c =>
+    `<option value="${escapeHTML(c.id)}">${escapeHTML(c.full_name || "Unnamed cashier")}</option>`
+  ).join("");
+  if (!cashiers.length) select.innerHTML = '<option value="">No cashier accounts found</option>';
+}
+
+el("ownerCashierResetForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (userRole !== "owner") return notify("Only the Owner can reset cashier passwords.");
+  const cashierId = el("resetCashierId").value;
+  const password = el("ownerResetPassword").value;
+  const confirmation = el("ownerResetPasswordConfirm").value;
+  if (!cashierId) return notify("Please select a cashier account.");
+  if (password.length < 8) return notify("Use at least 8 characters for the new password.");
+  if (password !== confirmation) return notify("The two passwords do not match.");
+  const { data: { session }, error: sessionError } = await db.auth.getSession();
+  if (sessionError || !session) return notify("Your login session has expired. Please sign in again.");
+  const { data, error } = await db.functions.invoke("owner-reset-cashier-password", {
+    body: { cashier_id: cashierId, new_password: password }
+  });
+  if (error) return notify("Password reset failed: " + error.message);
+  if (!data || data.success !== true) return notify("Password reset was not confirmed. Please try again.");
+  el("ownerCashierResetForm").reset();
+  notify("Cashier password reset successfully. Give the new password to the cashier privately.");
+  await loadCashierResetOptions();
+});
+
 el("passwordForm").addEventListener("submit", async e => {
   e.preventDefault();
   const password = el("newPassword").value, confirmation = el("confirmPassword").value;
@@ -455,7 +565,7 @@ async function loadReports(){
   const top={};items.forEach(x=>{const k=x.product_name||"Unknown";if(!top[k])top[k]={qty:0,value:0};top[k].qty+=Number(x.quantity||0);top[k].value+=Number(x.line_total||0);});
   el("topProductsTable").innerHTML=Object.entries(top).sort((a,b)=>b[1].qty-a[1].qty).slice(0,10).map(([n,v])=>`<tr><td>${escapeHTML(n)}</td><td>${v.qty}</td><td>${money(v.value)}</td></tr>`).join("")||'<tr><td colspan="3">No product sales for this period.</td></tr>';
   const cashiers={};sales.forEach(x=>{const k=x.cashier_id||"unknown";if(!cashiers[k])cashiers[k]={count:0,total:0};cashiers[k].count++;cashiers[k].total+=Number(x.total||0);});
-  const cashierIds=Object.keys(cashiers).filter(x=>x!=="unknown");let profileNames={};if(cashierIds.length){const {data:ps}=await db.from("profiles").select("id,full_name").in("id",cashierIds);(ps||[]).forEach(x=>profileNames[x.id]=x.full_name||"Staff");}
+  const cashierIds=Object.keys(cashiers).filter(x=>x!=="unknown");let profileNames={};if(cashierIds.length){const {data:ps}=await db.from("profiles").select("id,full_name,role").in("id",cashierIds);(ps||[]).forEach(x=>profileNames[x.id]=`${String(x.role||"staff").toUpperCase()} — ${x.full_name||"Staff"}`);}
   el("cashierSalesTable").innerHTML=Object.entries(cashiers).sort((a,b)=>b[1].total-a[1].total).map(([id,v])=>`<tr><td>${escapeHTML(profileNames[id]||"Staff")}</td><td>${v.count}</td><td>${money(v.total)}</td></tr>`).join("")||'<tr><td colspan="3">No sales for this period.</td></tr>';
 }
 
@@ -504,7 +614,7 @@ el('purchaseForm').addEventListener('submit',async e=>{
  if(itemError){await db.from('purchases').delete().eq('id',purchase.id);return notify('Purchase item was not saved: '+itemError.message);}
  const product=products.find(x=>x.id===product_id); const {error:updateError}=await db.from('products').update({stock_qty:Number(product?.stock_qty||0)+quantity,cost_price:unit_cost}).eq('id',product_id);
  if(updateError) return notify('Purchase saved, but stock update failed. Please contact support: '+updateError.message);
- const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'purchase',quantity,reference:purchase.id,notes:'Purchase received'+(invoice_number?' · Invoice '+invoice_number:''),created_by:currentUser.id});
+ const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'purchase',quantity,affects_stock:true,reference:purchase.id,notes:'Purchase received'+(invoice_number?' · Invoice '+invoice_number:''),created_by:currentUser.id});
  if(moveError) notify('Stock updated. Movement history warning: '+moveError.message); else notify('Purchase saved and stock increased.');
  e.target.reset(); await loadProducts(); await loadPurchaseOptions(); await loadPurchases(); await loadDashboard();
 });
@@ -523,7 +633,7 @@ el('expiredForm').addEventListener('submit',async e=>{
  if(quantity>Number(product.stock_qty||0)) return notify('Expired quantity cannot be greater than available stock.');
  const {error:updateError}=await db.from('products').update({stock_qty:Number(product.stock_qty)-quantity}).eq('id',product_id);
  if(updateError) return notify('Could not reduce stock: '+updateError.message);
- const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'expired',quantity,reference:null,notes:'Expiry date: '+expiry+' · '+reason,created_by:currentUser.id});
+ const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'expired',quantity,reference:null,notes:'Expiry date: '+expiry+' · '+reason,affects_stock:true,created_by:currentUser.id});
  if(moveError){await db.from('products').update({stock_qty:Number(product.stock_qty)}).eq('id',product_id);return notify('Expired record failed; stock deduction was reversed: '+moveError.message);}
  e.target.reset(); notify('Expired goods recorded and stock reduced.'); await loadProducts(); await loadExpired(); await loadDashboard();
 });
@@ -546,7 +656,8 @@ el('stockAdjustmentForm').addEventListener('submit',async e=>{
  const {error:updateError}=await db.from('products').update({stock_qty:next}).eq('id',product_id);
  if(updateError) return notify('Could not update stock: '+updateError.message);
  const labels={damage:'Damaged goods (stock reduced)',missing:'Missing / lost goods (stock reduced)',count_down:'Physical count correction (stock reduced)',count_up:'Physical count correction (stock increased)'};
- const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'adjustment',quantity,reference:null,notes:labels[type]+' · '+reason,created_by:currentUser.id});
+ const movementQuantity=reduce?-quantity:quantity;
+ const {error:moveError}=await db.from('stock_movements').insert({product_id,movement_type:'adjustment',quantity:movementQuantity,affects_stock:true,reference:null,notes:labels[type]+' · '+reason,created_by:currentUser.id});
  if(moveError){await db.from('products').update({stock_qty:current}).eq('id',product_id);return notify('Adjustment record failed; stock update was reversed: '+moveError.message);}
  e.target.reset(); notify('Stock adjustment saved successfully.'); await loadProducts(); await loadStockAdjustments(); await loadDashboard();
 });
@@ -813,6 +924,7 @@ el("returnForm").addEventListener("submit", async e => {
         notes: returnToStock
           ? "Customer return · Resellable · " + reason
           : "Customer return · Damaged — not returned to stock · " + reason,
+        affects_stock: returnToStock,
         created_by: currentUser.id
       });
 
@@ -1546,16 +1658,16 @@ async function showSaleDetails(saleId) {
 
     if (itemsError) throw itemsError;
 
-    let cashierName = "Cashier";
+    let cashierName = "Unknown account";
 
     if (sale.cashier_id) {
       const { data: cashier } = await db
         .from("profiles")
-        .select("full_name")
+        .select("full_name,role")
         .eq("id", sale.cashier_id)
         .maybeSingle();
 
-      if (cashier?.full_name) cashierName = cashier.full_name;
+      if (cashier) cashierName = `${String(cashier.role || "staff").toUpperCase()} — ${cashier.full_name || "Staff"}`;
     }
 
     const itemRows = (items || []).map(item => `
@@ -1588,7 +1700,7 @@ async function showSaleDetails(saleId) {
 
         <p><b>Receipt:</b> ${escapeHTML(sale.receipt_number || "—")}</p>
         <p><b>Date:</b> ${new Date(sale.created_at).toLocaleString()}</p>
-        <p><b>Cashier:</b> ${escapeHTML(cashierName)}</p>
+        <p><b>Account:</b> ${escapeHTML(cashierName)}</p>
         <p><b>Payment Method:</b> ${escapeHTML(sale.payment_method || "—")}</p>
         <p><b>Status:</b> ${escapeHTML(sale.status || "—")}</p>
 
@@ -1841,6 +1953,274 @@ if (dailyReportButton) {
 }
 
 // ==========================================
+// B MART LIVE, SESSION-BASED STOCKTAKE
+// Counts each product at its own timestamp.
+// ==========================================
+
+async function showBMartStocktake() {
+  if (userRole !== "owner") return notify("Only the owner can manage stocktaking.");
+  try {
+    const { data: sessions, error: sessionError } = await db
+      .from("stocktake_sessions")
+      .select("id,started_at,notes")
+      .is("completed_at", null)
+      .order("started_at", { ascending: false })
+      .limit(1);
+    if (sessionError) throw sessionError;
+
+    let session = sessions && sessions.length ? sessions[0] : null;
+    if (!session) {
+      const { data: userData, error: userError } = await db.auth.getUser();
+      if (userError) throw userError;
+      const userId = userData.user?.id;
+      if (!userId) throw new Error("Please log in again.");
+      const { data, error } = await db.from("stocktake_sessions")
+        .insert({ created_by: userId, notes: "Live stocktake" })
+        .select("id,started_at,notes")
+        .single();
+      if (error) throw error;
+      session = data;
+    }
+
+    const { data: products, error: productError } = await db
+      .from("products")
+      .select("id,name,barcode,stock_qty,unit")
+      .order("name");
+    if (productError) throw productError;
+    const { data: counts, error: countError } = await db
+      .from("stocktake_counts")
+      .select("product_id,actual_stock,counted_at,expected_stock")
+      .eq("session_id", session.id);
+    if (countError) throw countError;
+    const countMap = Object.fromEntries((counts || []).map(c => [c.product_id, c]));
+
+    let modal = document.getElementById("bMartStocktakeModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "bMartStocktakeModal";
+      modal.style.cssText = "position:fixed;inset:0;background:#0009;z-index:100000;display:flex;align-items:center;justify-content:center;padding:12px";
+      document.body.appendChild(modal);
+    }
+    const rows = (products || []).map(p => {
+      const c = countMap[p.id];
+      return `<tr>
+        <td>${escapeHTML(p.name)}${p.barcode ? `<div style="font-size:11px;color:#777">${escapeHTML(p.barcode)}</div>` : ""}</td>
+        <td>${Number(p.stock_qty || 0)} ${escapeHTML(p.unit || "")}</td>
+        <td><input id="bMartCount_${p.id}" type="number" min="0" step="any" value="${c ? Number(c.actual_stock) : ""}" placeholder="Count" style="width:85px;padding:7px"></td>
+        <td>${c ? `Saved<br><small>${new Date(c.counted_at).toLocaleString()}</small>` : "Not counted"}</td>
+        <td><button onclick="saveBMartStocktakeCount('${session.id}','${p.id}')" style="padding:7px 9px">Save count</button></td>
+      </tr>`;
+    }).join("");
+
+    modal.innerHTML = `<div style="background:white;color:#172033;padding:20px;border-radius:12px;width:100%;max-width:950px;max-height:92vh;overflow:auto">
+      <h2>B Mart Stocktake</h2>
+      <p><b>Session started:</b> ${new Date(session.started_at).toLocaleString()}</p>
+      <p>Count products one at a time. Each saved count records its own time. Your cashier can continue selling.</p>
+      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+        <thead><tr><th align="left">Product</th><th>Current system stock</th><th>Physical count</th><th>Status / time counted</th><th>Action</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="5">No products have been added yet. Add products before starting a stocktake.</td></tr>'}</tbody>
+      </table></div>
+      <p style="font-size:12px;color:#666">Current system stock is shown for reference. The expected quantity is captured again when you save each count.</p>
+      <button onclick="closeBMartStocktake('${session.id}')" style="padding:11px 16px;background:#17613b;color:white;border:0;border-radius:7px;margin-top:12px">Complete stocktake</button>
+      <button onclick="showBMartStocktakeHistory()" style="padding:11px 16px;margin-left:8px">Stocktake history</button>
+      <button onclick="document.getElementById('bMartStocktakeModal').remove()" style="padding:11px 16px;margin-left:8px">Close for now</button>
+    </div>`;
+  } catch (error) {
+    notify("Could not open stocktake: " + error.message);
+  }
+}
+
+async function showBMartStocktakeHistory() {
+  if (userRole !== "owner") return notify("Only the owner can view stocktake history.");
+  try {
+    const { data: sessions, error: sessionError } = await db
+      .from("stocktake_sessions")
+      .select("id,started_at,completed_at,notes")
+      .not("completed_at", "is", null)
+      .order("completed_at", { ascending: false })
+      .limit(10);
+    if (sessionError) throw sessionError;
+
+    let historyModal = document.getElementById("bMartStocktakeHistoryModal");
+    if (!historyModal) {
+      historyModal = document.createElement("div");
+      historyModal.id = "bMartStocktakeHistoryModal";
+      historyModal.style.cssText = "position:fixed;inset:0;background:#0009;z-index:100001;display:flex;align-items:center;justify-content:center;padding:12px";
+      document.body.appendChild(historyModal);
+    }
+
+    if (!sessions || sessions.length === 0) {
+      historyModal.innerHTML = `<div style="background:white;color:#172033;padding:20px;border-radius:12px;width:100%;max-width:900px;max-height:90vh;overflow:auto">
+        <h2>Stocktake History</h2><p>No completed stocktakes have been found.</p>
+        <button onclick="document.getElementById('bMartStocktakeHistoryModal').remove()" style="padding:10px 16px">Close</button>
+      </div>`;
+      return;
+    }
+
+    const sessionIds = sessions.map(s => s.id);
+    const [{ data: counts, error: countError }, { data: products, error: productError }] = await Promise.all([
+      db.from("stocktake_counts")
+        .select("session_id,product_id,actual_stock,expected_stock,expected_stock_at_close,adjusted_actual_stock,variance_at_close,counted_at")
+        .in("session_id", sessionIds),
+      db.from("products").select("id,name,unit")
+    ]);
+    if (countError) throw countError;
+    if (productError) throw productError;
+
+    const productMap = Object.fromEntries((products || []).map(p => [p.id, p]));
+    const countMap = Object.fromEntries((counts || []).map(c => [`${c.session_id}:${c.product_id}`, c]));
+    const latest = sessions[0];
+    const previous = sessions.length > 1 ? sessions[1] : null;
+    let comparisonRows = "";
+
+    if (previous) {
+      comparisonRows = (products || []).map(p => {
+        const oldCount = countMap[`${previous.id}:${p.id}`];
+        const newCount = countMap[`${latest.id}:${p.id}`];
+        const oldExpected = oldCount && oldCount.expected_stock_at_close !== null ? Number(oldCount.expected_stock_at_close) : null;
+        const oldActual = oldCount && oldCount.adjusted_actual_stock !== null ? Number(oldCount.adjusted_actual_stock) : null;
+        const newExpected = newCount && newCount.expected_stock_at_close !== null ? Number(newCount.expected_stock_at_close) : null;
+        const newActual = newCount && newCount.adjusted_actual_stock !== null ? Number(newCount.adjusted_actual_stock) : null;
+        const variance = newCount && newCount.variance_at_close !== null ? Number(newCount.variance_at_close) : null;
+        const fmt = value => value === null ? "—" : (Number.isInteger(value) ? value : value.toFixed(2));
+        const varianceLabel = variance === null ? "—" : (variance > 0 ? "+" : "") + fmt(variance);
+        return `<tr>
+          <td style="padding:8px;border-bottom:1px solid #ddd">${escapeHTML(p.name)}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd;text-align:right">${fmt(oldExpected)}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd;text-align:right">${fmt(oldActual)}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd;text-align:right">${fmt(newExpected)}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd;text-align:right">${fmt(newActual)}</td>
+          <td style="padding:8px;border-bottom:1px solid #ddd;text-align:right;font-weight:600">${varianceLabel}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    const sessionRows = sessions.map((session, index) => {
+      const sessionCounts = (counts || []).filter(c => c.session_id === session.id);
+      return `<tr>
+        <td style="padding:8px;border-bottom:1px solid #ddd">${index + 1}</td>
+        <td style="padding:8px;border-bottom:1px solid #ddd">${new Date(session.started_at).toLocaleString()}</td>
+        <td style="padding:8px;border-bottom:1px solid #ddd">${new Date(session.completed_at).toLocaleString()}</td>
+        <td style="padding:8px;border-bottom:1px solid #ddd;text-align:right">${sessionCounts.length}</td>
+      </tr>`;
+    }).join("");
+
+    historyModal.innerHTML = `<div style="background:white;color:#172033;padding:20px;border-radius:12px;width:100%;max-width:950px;max-height:90vh;overflow:auto">
+      <h2>Stocktake History</h2>
+      <p>Completed stocktakes are listed from newest to oldest. The comparison below uses each count's movement-adjusted closing figures, so recorded sales, purchases, returns and adjustments are not treated as unexplained shortages.</p>
+      ${previous ? `<h3>Latest stocktake comparison</h3>
+        <p><b>Previous:</b> ${new Date(previous.completed_at).toLocaleString()}<br><b>Latest:</b> ${new Date(latest.completed_at).toLocaleString()}</p>
+        <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+          <thead><tr><th align="left" style="padding:8px">Product</th><th style="padding:8px">Previous expected at close</th><th style="padding:8px">Previous actual adjusted</th><th style="padding:8px">Latest expected at close</th><th style="padding:8px">Latest actual adjusted</th><th style="padding:8px">Latest unexplained variance</th></tr></thead>
+          <tbody>${comparisonRows || '<tr><td colspan="6" style="padding:8px">No product counts found.</td></tr>'}</tbody>
+        </table></div>` : `<p>Only one completed stocktake is available. A comparison will appear after the next stocktake is completed.</p>`}
+      <h3>Completed sessions</h3>
+      <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">
+        <thead><tr><th style="padding:8px">#</th><th align="left" style="padding:8px">Started</th><th align="left" style="padding:8px">Completed</th><th style="padding:8px">Products counted</th></tr></thead>
+        <tbody>${sessionRows}</tbody>
+      </table></div>
+      <p style="font-size:12px;color:#666">Unexplained variance is the latest physical count minus the expected stock at that count, adjusted for stock movements recorded after the count and before the stocktake was closed. Positive means extra stock; negative means a shortage. A dash means the saved closing figures are unavailable for that count.</p>
+      <button onclick="document.getElementById('bMartStocktakeHistoryModal').remove()" style="padding:10px 16px">Close history</button>
+    </div>`;
+  } catch (error) {
+    notify("Could not load stocktake history: " + error.message);
+  }
+}
+
+async function saveBMartStocktakeCount(sessionId, productId) {
+  try {
+    const input = document.getElementById("bMartCount_" + productId);
+    const actual = Number(input?.value);
+    if (!input || input.value.trim() === "" || !Number.isFinite(actual) || actual < 0) {
+      throw new Error("Enter a valid physical count of zero or more.");
+    }
+    const { data: userData, error: userError } = await db.auth.getUser();
+    if (userError) throw userError;
+    const userId = userData.user?.id;
+    if (!userId) throw new Error("Please log in again.");
+
+    // Read expected stock immediately before recording this product's count.
+    const { data: product, error: productError } = await db.from("products")
+      .select("stock_qty").eq("id", productId).single();
+    if (productError) throw productError;
+    const { error } = await db.from("stocktake_counts").upsert({
+      session_id: sessionId,
+      product_id: productId,
+      expected_stock: Number(product.stock_qty || 0),
+      actual_stock: actual,
+      counted_at: new Date().toISOString(),
+      counted_by: userId
+    }, { onConflict: "session_id,product_id" });
+    if (error) throw error;
+    notify("Product count saved with its timestamp.");
+    await showBMartStocktake();
+  } catch (error) {
+    notify("Could not save product count: " + error.message);
+  }
+}
+
+async function closeBMartStocktake(sessionId) {
+  try {
+    const { data: products, error: productError } = await db
+      .from("products")
+      .select("id,name");
+    if (productError) throw productError;
+
+    if (!products || products.length === 0) {
+      throw new Error("There are no products to count. Add your products before completing a stocktake.");
+    }
+
+    const { data: counts, error: countError } = await db
+      .from("stocktake_counts")
+      .select("product_id")
+      .eq("session_id", sessionId);
+    if (countError) throw countError;
+
+    const countedIds = new Set((counts || []).map(c => c.product_id));
+    const missing = products.filter(p => !countedIds.has(p.id));
+    if (missing.length) {
+      throw new Error("Count every product before completing. Still not counted: " +
+        missing.map(p => p.name).join(", "));
+    }
+
+    if (!counts || counts.length === 0) {
+      throw new Error("There are no product counts in this session yet.");
+    }
+
+    // The database function performs the closing calculation and stock update
+    // together, so the browser does not separately edit product quantities.
+    const { data, error } = await db.rpc("complete_bmart_stocktake", {
+      p_session_id: sessionId
+    });
+    if (error) throw error;
+
+    document.getElementById("bMartStocktakeModal")?.remove();
+    notify(data || "Stocktake completed successfully.");
+  } catch (error) {
+    notify("Could not complete stocktake: " + error.message);
+  }
+}
+
+if (!document.getElementById("bMartStocktakeButton")) {
+  const stocktakeButton = document.createElement("button");
+  stocktakeButton.id = "bMartStocktakeButton";
+  stocktakeButton.textContent = "Stocktake";
+  stocktakeButton.style.cssText = "position:fixed;bottom:195px;right:20px;z-index:10001;padding:13px 18px;border:0;border-radius:8px;background:#245b91;color:white;font-weight:bold;cursor:pointer;box-shadow:0 3px 10px #0003;display:none;";
+  stocktakeButton.onclick = showBMartStocktake;
+  document.body.appendChild(stocktakeButton);
+}
+function updateBMartStocktakeButton() {
+  const button = document.getElementById("bMartStocktakeButton");
+  if (button) {
+    button.style.display = userRole === "owner" ? "block" : "none";
+    button.style.visibility = "visible";
+    button.style.opacity = "1";
+  }
+}
+updateBMartStocktakeButton();
+setInterval(updateBMartStocktakeButton, 1000);
+
+// ==========================================
 // B MART WEEKLY STOCK & MONEY ACCOUNTABILITY
 // Monday to Saturday
 // ==========================================
@@ -1867,31 +2247,17 @@ async function showWeeklyAccountability() {
 
     const weekStartText = weekStart.toISOString().slice(0, 10);
     const startISO = weekStart.toISOString();
-    const endISO = new Date(
-      weekStart.getFullYear(),
-      weekStart.getMonth(),
-      weekStart.getDate() + 6
-    ).toISOString();
+    // Include the whole Saturday: the end boundary is midnight Sunday.
+    const endDateExclusive = new Date(weekStart);
+    endDateExclusive.setDate(endDateExclusive.getDate() + 7);
+    const endISO = endDateExclusive.toISOString();
 
-    // Find cashier accounts
-    const { data: cashiers, error: cashierError } = await db
-      .from("profiles")
-      .select("id,full_name")
-      .neq("role", "owner");
-
-    if (cashierError) throw cashierError;
-
-    const cashierIds = (cashiers || []).map(c => c.id);
-
-    if (!cashierIds.length) {
-      return notify("No cashier account was found.");
-    }
-
-    // Get this week's sales by cashier
+    // Include completed sales from every account, including the owner.
+    // cashier_id remains stored on each sale for individual sales history.
     const { data: sales, error: salesError } = await db
       .from("sales")
       .select("id,cashier_id,total,payment_method,created_at")
-      .in("cashier_id", cashierIds)
+      .eq("status", "completed")
       .gte("created_at", startISO)
       .lt("created_at", endISO);
 
@@ -2027,19 +2393,24 @@ async function showWeeklyAccountability() {
         <hr>
 
         <h3>Saturday Money Collection</h3>
-        <p>Enter the amounts actually accounted for. Do not count a MoMo withdrawal twice.</p>
+        <p>Enter the physical cash handed over and the actual MoMo withdrawal received.
+          Full MoMo sales are taken automatically from POS records.</p>
 
-        <label>Cash handed over (GH₵)</label>
+        <label>Physical cash handed over, including MoMo withdrawal (GH₵)</label>
         <input id="weeklyCashHanded" type="number" min="0" step="0.01"
           value="0" style="width:100%;padding:10px;margin:6px 0 12px">
 
-        <label>MoMo accounted for (GH₵)</label>
+        <label>Full MoMo sales for the week (GH₵) — calculated from POS</label>
         <input id="weeklyMomoAccounted" type="number" min="0" step="0.01"
-          value="0" style="width:100%;padding:10px;margin:6px 0 12px">
+          value="${momoSales.toFixed(2)}" readonly
+          style="width:100%;padding:10px;margin:6px 0 12px;background:#f1f3f5">
 
-        <label>MoMo withdrawn as cash (GH₵) — for record only</label>
+        <label>Actual MoMo withdrawal received after charges (GH₵)</label>
         <input id="weeklyMomoWithdrawn" type="number" min="0" step="0.01"
           value="0" style="width:100%;padding:10px;margin:6px 0 12px">
+        <p style="font-size:13px;color:#555">
+          MoMo charges will be calculated as full MoMo sales minus the amount
+          actually received after withdrawal charges.
 
         <label>Notes</label>
         <textarea id="weeklyCollectionNotes"
@@ -2236,7 +2607,8 @@ async function showWeeklyReportHistory() {
           <h3>Week starting ${week}</h3>
           <p><b>Cash handed over:</b> ${money(report.cash_handed_over)}</p>
           <p><b>MoMo accounted for:</b> ${money(report.momo_accounted_for)}</p>
-          <p><b>MoMo withdrawn as cash:</b> ${money(report.momo_withdrawn_to_cash)}</p>
+          <p><b>Actual MoMo withdrawal received:</b> ${money(report.momo_withdrawn_to_cash)}</p>
+          <p><b>MoMo charges deducted:</b> ${money(Math.max(0, Number(report.momo_accounted_for || 0) - Number(report.momo_withdrawn_to_cash || 0)))}</p>
           <p><b>Products counted:</b> ${records.length}</p>
           <p><b>Products with stock differences:</b> ${differences.length}</p>
           <p><b>Notes:</b> ${escapeHTML(report.notes || "None")}</p>
@@ -2328,7 +2700,7 @@ setInterval(() => {
       <h3>Automatic Money Accountability</h3>
       <p>Enter the actual amounts collected above to see the differences.</p>
 
-      <p><b>Expected Cash Sales:</b>
+      <p><b>Expected Cash to Hand Over:</b>
         <span id="expectedCashSales">GH₵0.00</span></p>
       <p><b>Cash Handed Over:</b>
         <span id="actualCashSales">GH₵0.00</span></p>
@@ -2346,12 +2718,15 @@ setInterval(() => {
 
       <hr>
 
-      <p><b>MoMo Withdrawn as Cash:</b>
+      <p><b>Actual MoMo Withdrawal Received:</b>
         <span id="withdrawnMomo">GH₵0.00</span></p>
+      <p><b>MoMo Charges Deducted:</b>
+        <span id="momoCharges">GH₵0.00</span></p>
 
       <p style="font-size:12px;color:#555">
-        MoMo withdrawals are recorded separately. They are not added
-        to cash or MoMo collections again.
+        Expected physical cash = cash sales + actual MoMo withdrawal received.
+        Full MoMo sales are compared with POS MoMo sales. Charges are the
+        difference between full MoMo sales and the amount actually withdrawn.
       </p>
     `;
 
@@ -2388,6 +2763,10 @@ setInterval(() => {
       const actualCash = Number(cashInput.value || 0);
       const actualMomo = Number(momoInput.value || 0);
       const withdrawn = Number(withdrawnInput.value || 0);
+      const momoCharges = Math.max(0, actualMomo - withdrawn);
+
+      // The actual net MoMo withdrawal is added to physical cash.
+      expectedCash += withdrawn;
 
       const cashDiff = actualCash - expectedCash;
       const momoDiff = actualMomo - expectedMomo;
@@ -2410,6 +2789,8 @@ setInterval(() => {
 
       document.getElementById("withdrawnMomo").textContent =
         moneyFormat(withdrawn);
+      document.getElementById("momoCharges").textContent =
+        moneyFormat(momoCharges);
     }
 
     cashInput.addEventListener("input", updateComparison);
